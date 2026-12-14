@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeepVoice Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
+      <rect width="30" height="30" rx="9" fill="#8cf2d4"/>
+      <path d="M6 13v4m4-8v12m5-16v20m5-14v8m4-6v4" stroke="#0f2925" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>DeepVoice <span>Studio</span></div>
+    <div class="mode-switch"><button id="tabSingle">Single</button><button id="tabProjects">Project</button></div>
+    <button id="shareOpenBtn" class="share-open" title="Create a secure phone link through Cloudflare">Phone QR</button>
+    <div class="mic-tools">
+      <select id="micSelect" title="Input device (Microphone)" aria-label="Input device (Microphone)"></select>
+      <select id="outSelect" title="Output device (Monitor)" aria-label="Output device (Monitor)"></select>
+      <button id="retryMic" title="Refresh and reconnect audio devices" aria-label="Reconnect audio devices">↻</button>
+    </div>
+  </header>
+  <main class="studio-main">
+    <aside class="sidebar">
+      <div id="projectsSidebar" class="sidebar-panel">
+          <div class="panel-header">
+            <span class="panel-title">Projects</span>
+            <button class="small-btn" id="newProjectToggle">+ New</button>
+          </div>
+          <div class="new-project-box hidden" id="newProjectBox">
+            <input type="text" id="newProjectInput" placeholder="e.g. ep04-gpu-crisis" />
+            <button class="primary-small-btn" id="createProjectBtn">Create</button>
+          </div>
+          <div class="list-scroll" id="projectList"></div>
+        </div>
+
+        <div id="singleSidebar" class="sidebar-panel hidden">
+          <div class="panel-header">
+            <span class="panel-title">Recent</span>
+          </div>
+          <div class="list-scroll" id="singleList"></div>
+        </div>
+
+
+      <div class="side-tools">
+        <button id="openRootBtn">Open workspace ↗</button>
+        <details><summary>Settings</summary>
+          <label><input type="checkbox" id="rawBackupToggle" checked /> Keep raw audio</label>
+          <div class="row"><input type="text" id="workspaceRootInput" title="Workspace folder" /><button id="saveRootBtn">Set</button></div>
+          <span id="srBadge"></span>
+        </details>
+      </div>
+    </aside>
+    <section class="deck-area">
+      <div class="profile-bar">
+        <label title="Affects live monitoring and new takes. When a take is open, changing this opens its reprocessed preview.">Voice profile <select id="presetSelect" class="select-input">
+              <option value="flat">No Preset (Flat)</option>
+              <option value="deep_voice">Deep Voice</option>
+              <option value="broadcast_high">Broadcast (High Pitch)</option>
+              <option value="broadcast_low">Broadcast (Low Pitch)</option>
+              <option value="clarity_high">Clarity (High Pitch)</option>
+              <option value="clarity_low">Clarity (Low Pitch)</option>
+              <option value="clean_studio" selected>Balanced</option>
+              <option value="less_nasal">Less Nasal</option>
+              <option value="walkie_talkie">Walkie Talkie</option>
+              <option id="customOption" value="custom" disabled>Custom</option>
+            </select></label>
+        <label>AI cancellation<select id="slAi"><option value="0">Off</option><option value="45">Light (45%)</option><option value="65" selected>Balanced (65%)</option><option value="85">Strong (85%)</option><option value="100">Maximum</option></select></label>
+        <label>Pace
+          <select id="channel">
+            <option value="clarity">150 WPM</option>
+            <option value="deep_voice">130 WPM</option>
+            <option value="off">Studio only</option>
+          </select>
+        </label>
+        <button id="tuneToggleBtn" aria-expanded="false">Tune ▾</button>
+      </div>
+      <div class="tune-drawer hidden" id="tuneDrawer">
+        <div class="slider-grid">
+            <label class="slider-item">
+              <span>Input Gain <b id="valGain">+2.0 dB</b></span>
+              <input type="range" id="slGain" min="-6" max="12" step="0.5" value="2.0" />
+            </label>
+            <label class="slider-item">
+              <span>Chest 115 Hz <b id="valWarmth">+4.2 dB</b></span>
+              <input type="range" id="slWarmth" min="-3" max="9" step="0.1" value="4.2" />
+            </label>
+            <label class="slider-item">
+              <span>Mud Cut 320 Hz <b id="valMud">-3.5 dB</b></span>
+              <input type="range" id="slMud" min="-9" max="3" step="0.1" value="-3.5" />
+            </label>
+            <label class="slider-item">
+              <span>Presence 3.5 kHz <b id="valPresence">+2.5 dB</b></span>
+              <input type="range" id="slPresence" min="-3" max="7" step="0.1" value="2.5" />
+            </label>
+            <label class="slider-item">
+              <span title="Higher values suppress speech farther below your normal level. Use Test Mic to calibrate.">Voice Focus <b id="valFocus">78%</b></span>
+              <input type="range" id="slFocus" min="0" max="100" value="78" />
+            </label>
+            <label class="slider-item">
+              <span>Earphone cleanup <b id="valEar">100%</b></span>
+              <input type="range" id="slEar" min="0" max="100" value="100" />
+            </label>
+            <label class="slider-item">
+              <span>Impact Reduction <b id="valImpact">85%</b></span>
+              <input type="range" id="slImpact" min="0" max="100" value="85" />
+            </label>
+            <label class="slider-item">
+              <span>De-esser <b id="valEss">35%</b></span>
+              <input type="range" id="slEss" min="0" max="100" value="35" />
+            </label>
+            <label class="slider-item">
+              <span>Noise Reduction <b id="valNoise">90%</b></span>
+              <input type="range" id="slNoise" min="0" max="100" value="90" />
+            </label>
+            <label class="slider-item">
+              <span>Breath Suppression <b id="valBreath">90%</b></span>
+              <input type="range" id="slBreath" min="0" max="100" value="90" />
+            </label>
+            <label class="slider-item">
+              <span>Noise Gate <b id="valGate">-36 dB</b></span>
+              <input type="range" id="slGate" min="-60" max="-18" step="1" value="-36" />
+            </label>
+            <label class="slider-item">
+              <span>Comp Thresh <b id="valComp">-18 dB</b></span>
+              <input type="range" id="slComp" min="-36" max="-6" step="1" value="-18" />
+            </label>
+            <label class="slider-item">
+              <span>Sub Warmth <b id="valSub">4%</b></span>
+              <input type="range" id="slSub" min="0" max="20" step="1" value="4" />
+            </label>
+            <label class="slider-item">
+              <span title="Subtle pitch smoothing for cold or raspy voices without robotic artifacts.">Smooth Voice (AutoTune) <b id="valSmooth">0%</b></span>
+              <input type="range" id="slSmooth" min="0" max="100" step="5" value="0" />
+            </label>
+          </div>
+        
+        <div class="row stats" id="focusHint">Voice Focus adapts automatically. Test Mic learns your speaking level.</div>
+        <div class="row settings-row">
+          <label><input type="checkbox" id="autoCut" checked /> Edit retakes</label>
+          <label><input type="checkbox" id="autoPace" checked /> Auto pace</label>
+          <button id="bypassBtn">DSP on</button>
+        </div>
+        <div class="row stats"><span id="gatePill"></span><span id="grPill"></span><span id="peakPill"></span></div>
+      </div>
+      <section class="recorder-card">
+        <div class="row input-row">
+          <span id="liveDot"></span><span id="inputStatus">Connecting…</span>
+          <span id="inputLevel">Mic —</span><span id="outputLevel">Output —</span><span id="paceReadout"></span>
+          <span id="timerDisplay">00:00.0</span>
+        </div>
+        <canvas id="waveCanvas" width="1200" height="128" aria-label="Processed output waveform"></canvas>
+        <div class="vu-track"><div id="vuFill"></div></div>
+        <div class="row take-row">
+          <span id="targetKicker"></span><strong id="targetTitle"></strong>
+          <input id="takeLabelInput" aria-label="Recording title" placeholder="Title (optional)" />
+        </div>
+        <div class="row actions">
+          <button id="testBtn">Test Mic</button>
+          <button id="endTest" class="hidden">Cancel</button>
+          <button id="monitorBtn" title="Live playback through system output. Use headphones." aria-pressed="false">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 17v-5a9 9 0 0 1 18 0v5M3 13h4v8H5a2 2 0 0 1-2-2zm18 0h-4v8h2a2 2 0 0 0 2-2z"/></svg>
+            <span>Live Monitor</span><i></i>
+          </button>
+          <button id="virtualMicBtn" title="Route processed mic to system virtual mic (BlackHole / PipeWire) for Discord, Zoom, OBS." aria-pressed="false">
+            <span>Virtual Mic</span><i></i>
+          </button>
+          <button id="recordBtn"><span class="rec-circle"></span><span id="recordBtnText">Record</span></button>
+        </div>
+        <div class="row hidden" id="restartBar">
+          <button id="markRetake">Retake · R</button>
+          <button id="undoMark" disabled>Undo</button><span id="markCount"></span>
+        </div>
+        <div class="feedback" role="status"><span id="testStatus"></span><span id="monitorRoute"></span><span id="virtualMicRoute"></span><span id="statusMessage"></span></div>
+      </section>
+      <div id="player" class="player hidden">
+          <div class="player-info">
+            <strong id="previewLabel"></strong>
+            <button class="small-btn" id="compareBtn">Switch to raw</button>
+            <button class="small-btn" id="closePlayer" aria-label="Close player">✕</button>
+          </div>
+          <audio id="previewAudio" controls preload="metadata"></audio>
+        </div>
+
+
+      <section class="chunks-section" id="chunksSection">
+        <div class="panel-header">
+          <span id="chunksHeader">Recordings</span>
+          <button id="openProjectFolderBtn">Folder ↗</button>
+        </div>
+        <div id="chunksList"></div>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="chainDialog" aria-labelledby="chainHeading">
+    <div class="player-info"><h2 id="chainHeading">Voice preview</h2>
+      <button id="chainClose" class="ghost-btn">Close ✕</button></div>
+    <p id="chainSource"></p>
+    <div class="pace-panel">
+      <select class="select-input" id="chainProfile" aria-label="Preview profile"></select>
+      <label>AI cancellation<select id="chainAi"><option value="0">Off</option><option value="45">Light (45%)</option><option value="65" selected>Balanced (65%)</option><option value="85">Strong (85%)</option><option value="100">Maximum</option></select></label>
+      <label id="chainOffset">Start at <input id="chainStart" type="number" min="0" value="0" step="1"/> s</label>
+      <label><input id="chainBypass" type="checkbox"/> Bypass</label>
+    </div>
+    <audio controls loop id="chainAudio"></audio>
+    <details id="previewTuning"><summary>Tune</summary><div id="chainControls" class="slider-grid"></div></details>
+    <p role="status" id="chainMessage"></p>
+    <div class="pace-panel">
+      <button class="small-btn" id="chainUse">Use profile</button>
+      <button class="small-btn" id="chainExport">Export full WAV</button>
+      <button class="small-btn hidden" id="exportFolder">Show export</button>
+    </div>
+  </dialog>
+  <dialog id="shareDialog" aria-labelledby="shareHeading" class="share-dialog">
+    <div class="player-info"><h2 id="shareHeading">Phone link</h2><button id="shareClose" class="ghost-btn">Close ✕</button></div>
+    <p>Scan to open the companion app over HTTPS. It can connect from another network while sharing is on.</p>
+    <div class="share-layout"><div id="shareQr" class="share-qr">Open Phone QR to start sharing.</div><div class="share-details"><strong id="shareAddress"></strong><span id="shareExpiry"></span><button id="shareStartBtn" class="primary-small-btn">Create QR</button><button id="shareRefreshBtn" class="small-btn hidden">Refresh QR</button><button id="shareStopBtn" class="small-btn hidden">Stop sharing</button></div></div>
+    <h3>Connected devices</h3><div id="sharedDeviceList" class="shared-device-list"><span>No paired devices</span></div>
+    <p class="share-security">Cloudflare relays this temporary link. Anyone with the QR can open the app; voice access still requires pairing. Keep the QR private and stop sharing when finished. Up to 16 devices can pair.</p>
+    <p role="status" id="shareMessage"></p>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>

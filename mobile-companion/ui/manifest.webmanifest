@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "DeepVoice Studio",
+  "short_name": "DeepVoice",
+  "description": "Listen to DeepVoice Studio voiceovers over local Wi-Fi.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101411",
+  "theme_color": "#101411",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

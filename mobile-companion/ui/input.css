@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+@theme {
+  --color-emerald-950: #06281e;
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-200: #a7f3d0;
+  --color-slate-600: #475569;
+  --color-slate-500: #64748b;
+  --color-slate-400: #94a3b8;
+  --color-slate-300: #cbd5e1;
+  --color-slate-200: #e2e8f0;
+  --color-white: #fff;
+  --color-black: #000;
+}
+
+:root { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif; color: #eef5ef; background: #101411; font-synthesis: none; text-rendering: optimizeLegibility; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; min-width: 320px; min-height: 100dvh; background: radial-gradient(ellipse at 50% -20%, #20352b 0, #101411 60%); }
+button { font: inherit; }

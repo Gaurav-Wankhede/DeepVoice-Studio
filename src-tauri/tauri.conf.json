@@ -1,0 +1,39 @@
+{
+  "productName": "DeepVoice Studio",
+  "version": "0.1.1",
+  "identifier": "com.deepvoice.studio",
+  "build": {
+    "beforeBuildCommand": "cd mobile-companion/css-builder && cargo run --release && cd ../ui && trunk build --release",
+    "beforeDevCommand": "cd mobile-companion/css-builder && cargo run --release && cd ../ui && trunk build --release",
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "DeepVoice Studio",
+        "width": 980,
+        "height": 680,
+        "minWidth": 820,
+        "minHeight": 580,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
+  }
+}

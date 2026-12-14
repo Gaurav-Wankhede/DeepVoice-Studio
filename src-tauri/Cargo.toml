@@ -1,0 +1,59 @@
+[package]
+name = "deepvoice-studio"
+version = "0.1.1"
+edition = "2024"
+resolver = "3"
+description = "Studio-quality Deep Voice Recorder with Rust, SIMD, Tokio, and Tauri 3.0"
+
+[lib]
+name = "deepvoice_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+# Tauri 3.0 Alpha (Requires Rust 1.95+)
+# To switch to Tauri 2.13 stable: change tauri-build to "2", tauri to "2", and remove tauri-runtime-wry.
+tauri-build = { version = "=3.0.0-alpha.4", features = [] }
+
+[dependencies]
+tauri = { version = "=3.0.0-alpha.6", features = [] }
+tauri-runtime-wry = "=3.0.0-alpha.6"
+
+# Real-time Audio Capture, Lock-free Ring Buffers, SIMD & WAV
+cpal = "0.18"
+hound = "3.5"
+tempfile = "3"
+rtrb = "0.3"
+triple_buffer = "8"
+wide = "0.7"
+nnnoiseless = { version = "0.5.2", default-features = false }
+deep-filter-rt = "=0.2.0"
+ndarray = "0.17"
+rubato = { version = "=5.1.1", default-features = false, features = ["fft_resampler"] }
+
+# Tokio Control Plane & Serialization
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-util"] }
+axum = { version = "0.8", features = ["json"] }
+tokio-util = { version = "0.7", features = ["io"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+dirs = "6"
+chrono = { version = "0.4", features = ["serde"] }
+blake3 = "1"
+getrandom = "0.3"
+qrcode = { version = "0.14", features = ["svg"] }
+rust-embed = "8"
+mime_guess = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev.package.nnnoiseless]
+opt-level = 3
+
+[profile.dev.package.rustfft]
+opt-level = 3

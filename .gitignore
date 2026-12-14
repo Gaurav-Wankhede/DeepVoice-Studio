@@ -1,0 +1,7 @@
+/target
+/src-tauri/target
+/mobile-companion/dist
+!/mobile-companion/dist/.gitkeep
+/mobile-companion/ui/target
+/mobile-companion/css-builder/target
+*.DS_Store
