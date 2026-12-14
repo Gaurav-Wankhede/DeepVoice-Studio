@@ -250,6 +250,37 @@ mod tests {
     }
 
     #[test]
+    fn production_preview_suppresses_close_mic_turbulent_air_blast() {
+        let rate = 48_000u32;
+        let mut seed = 98765u32;
+        let mut lp = 0.0f32;
+        let mut sub_lp = 0.0f32;
+        // Simulate realistic close-mic blowing air: mix of 900 Hz LP turbulence + sub-150 Hz wind
+        let air: Vec<f32> = (0..rate as usize)
+            .map(|_| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                let white = seed as i32 as f32 / i32::MAX as f32;
+                lp += 0.11 * (white - lp);
+                sub_lp += 0.02 * (white - sub_lp);
+                (lp * 0.35 + sub_lp * 0.45).clamp(-0.9, 0.9)
+            })
+            .collect();
+        let wav = test_preview(&air, rate, DspParams::from_preset(PresetId::CleanStudio)).unwrap();
+        let out: Vec<f32> = hound::WavReader::new(Cursor::new(wav))
+            .unwrap()
+            .samples::<i16>()
+            .map(|s| s.unwrap() as f32 / 32768.0)
+            .collect();
+        let in_rms = (air[2400..].iter().map(|x| x * x).sum::<f32>() / (air.len() - 2400) as f32).sqrt();
+        let out_rms = (out[2400..].iter().map(|x| x * x).sum::<f32>() / (out.len() - 2400) as f32).sqrt();
+        let drop_db = 20.0 * (out_rms / in_rms.max(1e-6)).log10();
+        assert!(
+            drop_db < -18.0,
+            "close-mic turbulent air blast only dropped {drop_db:.1} dB (expected < -18 dB)"
+        );
+    }
+
+    #[test]
     fn production_chain_reduces_a_mic_impact_without_cutting_the_voice() {
         let rate = 48_000usize;
         let mut clean = vec![0.0f32; rate * 2];

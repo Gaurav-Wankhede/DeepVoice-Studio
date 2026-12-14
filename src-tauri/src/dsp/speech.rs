@@ -63,12 +63,19 @@ pub(crate) struct Speech {
     previous_rms: f32,
     steady_frames: u8,
     steady_tonal_frames: u8,
+    aperiodic_air_frames: u8,
+    air_hold: u8,
     impact_hold: u8,
     speech_hold: u8,
     residual_gain: f32,
     low: f32,
     split: f32,
     release: f32,
+    dry_lp_ring: Vec<f32>,
+    dry_lp_cursor: usize,
+    dry_lp_filled: usize,
+    dry_lp_phase: usize,
+    dry_lp_rate: f32,
     #[cfg(test)]
     debug_mix_rms: f32,
     #[cfg(test)]
@@ -92,6 +99,8 @@ impl Speech {
         // Match the EQ pipeline and limiter lookahead even in bypass.
         let chain_delay = (fs * 0.004).round() as usize + 7;
         let wet_delay = converter.wet_delay_native(deep_filter.delay());
+        let dry_lp_rate = fs / 4.0;
+        let dry_lp_len = (dry_lp_rate * 0.03).round().max(16.0) as usize;
         Ok(Self {
             suppressed: false,
             focus: Default::default(),
@@ -117,12 +126,19 @@ impl Speech {
             previous_rms: 0.0,
             steady_frames: 0,
             steady_tonal_frames: 0,
+            aperiodic_air_frames: 0,
+            air_hold: 0,
             impact_hold: 0,
             speech_hold: 24,
             residual_gain: 1.0,
             low: 0.0,
             split: 1.0 - (-std::f32::consts::TAU * 4500.0 / fs).exp(),
             release: 1.0 - (-1.0 / (0.04 * fs)).exp(),
+            dry_lp_ring: vec![0.0; dry_lp_len],
+            dry_lp_cursor: 0,
+            dry_lp_filled: 0,
+            dry_lp_phase: 0,
+            dry_lp_rate,
             #[cfg(test)]
             debug_mix_rms: 0.0,
             #[cfg(test)]
@@ -279,11 +295,39 @@ impl Speech {
             dry_sub_sq += dry_sub_lp * dry_sub_lp;
             dry_low_sq += dry_lp * dry_lp;
             dry_tot_sq += s * s;
+            self.dry_lp_phase += 1;
+            if self.dry_lp_phase == 4 {
+                self.dry_lp_ring[self.dry_lp_cursor] = dry_lp;
+                self.dry_lp_cursor = (self.dry_lp_cursor + 1) % self.dry_lp_ring.len();
+                self.dry_lp_filled = (self.dry_lp_filled + 1).min(self.dry_lp_ring.len());
+                self.dry_lp_phase = 0;
+            }
         }
-        let air_onset = dry_tot_sq > 1e-6 * input.len() as f32
-            && ((dry_sub_sq > dry_tot_sq * 0.68 && voice < 0.68)
+        let dry_periodicity = if rms > 0.006 && dry_low_sq > dry_tot_sq * 0.35 {
+            self.dry_pitch_periodicity()
+        } else {
+            1.0
+        };
+        let aperiodic_low_turbulence =
+            rms > 0.008 && dry_low_sq > dry_tot_sq * 0.40 && dry_periodicity < 0.42;
+        if dry_periodicity >= 0.48 {
+            self.aperiodic_air_frames = 0;
+            self.air_hold = 0;
+        } else if aperiodic_low_turbulence {
+            self.aperiodic_air_frames = self.aperiodic_air_frames.saturating_add(1).min(12);
+        } else {
+            self.aperiodic_air_frames = self.aperiodic_air_frames.saturating_sub(1);
+        }
+        let instant_air = dry_tot_sq > 1e-6 * input.len() as f32
+            && ((dry_sub_sq > dry_tot_sq * 0.55 && dry_periodicity < 0.48)
                 || (dry_low_sq > dry_tot_sq * 0.60 && voice < 0.50 && crossings >= 20)
                 || (dry_low_sq > dry_tot_sq * 0.15 && crossings >= 80));
+        if instant_air || self.aperiodic_air_frames >= 3 {
+            self.air_hold = 4;
+        } else {
+            self.air_hold = self.air_hold.saturating_sub(1);
+        }
+        let air_onset = self.air_hold > 0;
         let broadband = steady && crossings * 6 > input.len();
         self.steady_frames = if broadband {
             self.steady_frames.saturating_add(1).min(24)
@@ -311,7 +355,7 @@ impl Speech {
             * p.voice_focus.max(p.ai_mix);
 
         let air_duck = if air_onset {
-            p.earphone.max(p.breath_suppression) * 0.85
+            p.earphone.max(p.breath_suppression) * 0.92
         } else {
             0.0
         };
@@ -379,6 +423,50 @@ impl Speech {
                 (self.output.iter().map(|x| x * x).sum::<f32>() / self.output.len() as f32).sqrt();
         }
         Ok(metrics)
+    }
+
+    fn dry_pitch_periodicity(&self) -> f32 {
+        let len = self.dry_lp_ring.len();
+        if self.dry_lp_filled < len || len < 8 {
+            return 1.0;
+        }
+        let mean = self.dry_lp_ring.iter().sum::<f32>() / len as f32;
+        let min_lag = (self.dry_lp_rate / 300.0).floor().max(1.0) as usize;
+        let max_lag = (self.dry_lp_rate / 70.0).ceil() as usize;
+        let mut best = 0.0_f32;
+        let mut best_lag = min_lag;
+        for lag in min_lag..=max_lag.min(len.saturating_sub(2)) {
+            let norm = self.dry_norm_corr(lag, mean);
+            if norm > best {
+                best = norm;
+                best_lag = lag;
+            }
+        }
+        let offset = (best_lag / 8).max(2);
+        if best_lag <= min_lag + offset || best_lag + offset > max_lag {
+            return 0.0;
+        }
+        let neighbors =
+            (self.dry_norm_corr(best_lag - offset, mean) + self.dry_norm_corr(best_lag + offset, mean))
+                * 0.5;
+        if best > 0.45 && (best - neighbors) > 0.08 {
+            best.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    fn dry_norm_corr(&self, lag: usize, mean: f32) -> f32 {
+        let len = self.dry_lp_ring.len();
+        let (mut cross, mut left, mut right) = (0.0_f32, 0.0_f32, 0.0_f32);
+        for i in lag..len {
+            let a = self.dry_lp_ring[(self.dry_lp_cursor + i) % len] - mean;
+            let b = self.dry_lp_ring[(self.dry_lp_cursor + i - lag) % len] - mean;
+            cross += a * b;
+            left += a * a;
+            right += b * b;
+        }
+        cross / (left * right).sqrt().max(1e-12)
     }
 }
 
