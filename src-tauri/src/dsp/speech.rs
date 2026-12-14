@@ -292,7 +292,11 @@ impl Speech {
         let target = (1.0 - absence.max(stationary) * p.ai_mix) * (1.0 - air_duck.max(tonal_duck));
         let reduction_step = (target - self.residual_gain)
             * if target > self.residual_gain {
-                1.0
+                if voice >= 0.40 || self.residual_gain >= 0.65 {
+                    1.0
+                } else {
+                    0.45
+                }
             } else if air_onset {
                 0.85
             } else {

@@ -36,7 +36,7 @@ pub fn open_with_gain(
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
-    let (tx, rx) = RingBuffer::new((rate as usize / 10).max(4096));
+    let (tx, rx) = RingBuffer::new((rate as usize * 3 / 10).max(16_384));
     let reader = Reader::new(rx, rate, config.sample_rate);
     let stream = match format {
         SampleFormat::F32 => build::<f32>(&device, config, reader, gain, failure),
@@ -70,51 +70,93 @@ fn build<T: cpal::SizedSample + FromSample<f32> + Copy + Send + 'static>(
     )
 }
 
-// Linear interpolation is confined to the headphone feed. Re-prime after
-// starvation so the callback never repeats a stale sample or waits for input.
+#[inline(always)]
+fn catmull_rom(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
+    let t2 = t * t;
+    let t3 = t2 * t;
+    0.5 * ((2.0 * p1)
+        + (-p0 + p2) * t
+        + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+        + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
+}
+
+// 4-point Catmull-Rom interpolation + smooth underrun crossfade + micro-ASRC drift lock
+// so separate input/output hardware crystal clocks never click, buzz, or drop blocks.
 struct Reader {
     rx: Consumer<f32>,
     prime: usize,
-    step: f64,
+    base_step: f64,
     phase: f64,
-    pair: Option<(f32, f32)>,
+    window: Option<[f32; 4]>,
+    fade_gain: f32,
+    fade_step: f32,
+    underrun_hold: f32,
+    underrun_decay: f32,
 }
 
 impl Reader {
     fn new(rx: Consumer<f32>, input: u32, output: u32) -> Self {
+        let out_rate = output.max(1) as f32;
         Self {
             rx,
-            prime: (input as usize / 80).max(2),
-            step: f64::from(input) / f64::from(output.max(1)),
+            prime: (input as usize / 35).clamp(4, 1536),
+            base_step: f64::from(input) / f64::from(output.max(1)),
             phase: 0.0,
-            pair: None,
+            window: None,
+            fade_gain: 0.0,
+            fade_step: 1.0 / (out_rate * 0.004).max(4.0),
+            underrun_hold: 0.0,
+            underrun_decay: (-1.0 / (0.003 * out_rate)).exp(),
         }
     }
 
     fn next(&mut self) -> f32 {
-        if self.pair.is_none() {
+        if self.window.is_none() {
             if self.rx.slots() < self.prime {
+                self.underrun_hold *= self.underrun_decay;
+                if self.underrun_hold.abs() < 1.0e-5 {
+                    self.underrun_hold = 0.0;
+                }
+                return self.underrun_hold;
+            }
+            if let (Ok(a), Ok(b), Ok(c)) = (self.rx.pop(), self.rx.pop(), self.rx.pop()) {
+                let p0 = 2.0 * a - b;
+                self.window = Some([p0, a, b, c]);
+                self.phase = 0.0;
+                self.fade_gain = 0.0;
+            } else {
                 return 0.0;
             }
-            self.pair = self.rx.pop().ok().zip(self.rx.pop().ok());
-            self.phase = 0.0;
         }
-        let Some((mut a, mut b)) = self.pair else {
+        let Some(mut w) = self.window else {
             return 0.0;
         };
         while self.phase >= 1.0 {
             let Ok(next) = self.rx.pop() else {
-                self.pair = None;
-                return 0.0;
+                self.window = None;
+                self.fade_gain = 0.0;
+                self.underrun_hold *= self.underrun_decay;
+                return self.underrun_hold;
             };
-            a = b;
-            b = next;
+            w = [w[1], w[2], w[3], next];
             self.phase -= 1.0;
         }
-        self.pair = Some((a, b));
-        let sample = a + (b - a) * self.phase as f32;
-        self.phase += self.step;
-        sample
+        self.window = Some(w);
+        let raw = catmull_rom(w[0], w[1], w[2], w[3], self.phase as f32).clamp(-1.0, 1.0);
+        self.fade_gain = (self.fade_gain + self.fade_step).min(1.0);
+        let out = self.underrun_hold * (1.0 - self.fade_gain) + raw * self.fade_gain;
+        self.underrun_hold = out;
+
+        // Micro-ASRC (±0.15%, <2.6 cents): absorb separate crystal drift silently.
+        let target = self.prime as f64;
+        let ratio_err = (self.rx.slots() as f64 - target) / target;
+        let nudge = if ratio_err.abs() > 0.25 {
+            (ratio_err * 0.0015).clamp(-0.0015, 0.0015)
+        } else {
+            0.0
+        };
+        self.phase += self.base_step * (1.0 + nudge);
+        out
     }
 }
 
@@ -122,21 +164,67 @@ impl Reader {
 mod tests {
     use super::*;
     #[test]
-    fn interpolates_and_restarts_after_underrun() {
-        let (mut tx, rx) = RingBuffer::new(128);
+    fn interpolates_smoothly_and_fades_without_clicks_on_underrun() {
+        let (mut tx, rx) = RingBuffer::new(1024);
         let mut reader = Reader::new(rx, 8000, 16000);
         assert_eq!(reader.next(), 0.0);
-        for i in 0..100 {
-            tx.push(i as f32).unwrap();
+        for i in 0..300 {
+            let s = 0.5 * (std::f32::consts::TAU * 220.0 * i as f32 / 8000.0).sin();
+            tx.push(s).unwrap();
         }
-        for i in 0..198 {
-            assert_eq!(reader.next(), i as f32 * 0.5);
+        // Drain past prime and verify smooth step-to-step playback before & during underrun.
+        let mut prev = reader.next();
+        let mut max_step = 0.0_f32;
+        for _ in 0..700 {
+            let cur = reader.next();
+            max_step = max_step.max((cur - prev).abs());
+            prev = cur;
         }
-        assert_eq!(reader.next(), 0.0);
-        for _ in 0..100 {
+        assert!(
+            max_step < 0.12,
+            "discontinuous click detected during underrun: max_step={max_step:.4}"
+        );
+        // After ~25 ms of starvation decay, output must reach near zero cleanly.
+        for _ in 0..400 {
+            let _ = reader.next();
+        }
+        assert!(reader.next().abs() < 1e-4);
+
+        // Re-priming recovers smoothly back up to -0.5.
+        for _ in 0..300 {
             tx.push(-0.5).unwrap();
         }
-        assert_eq!(reader.next(), -0.5);
+        let mut out = 0.0;
+        for _ in 0..100 {
+            out = reader.next();
+        }
+        assert!((out + 0.5).abs() < 1e-3, "failed to recover to -0.5: {out}");
+    }
+
+    #[test]
+    fn asrc_drift_lock_prevents_overflow_on_faster_input_clock() {
+        let (mut tx, rx) = RingBuffer::new(8192);
+        let mut reader = Reader::new(rx, 48000, 48000);
+        let target = reader.prime;
+        // Pre-fill at 2x prime
+        for i in 0..(target * 2) {
+            tx.push((i as f32 * 0.01).sin() * 0.2).unwrap();
+        }
+        // Simulate +0.1% faster mic clock over ~10 seconds (480k samples in, 479.5k ticks out)
+        for step in 0..480 {
+            for j in 0..1001 {
+                let s = ((step * 1001 + j) as f32 * 0.01).sin() * 0.2;
+                assert!(tx.push(s).is_ok(), "ring overflowed at step {step}");
+            }
+            for _ in 0..1000 {
+                let _ = reader.next();
+            }
+        }
+        assert!(
+            reader.rx.slots() <= target * 2 + 256,
+            "ASRC drift lock failed to regulate fill: slots={} vs target={target}",
+            reader.rx.slots()
+        );
     }
 }
 
@@ -267,14 +355,24 @@ impl WavCursor {
         } else {
             (i0 + 1).min(len - 1)
         };
+        let idx_at = |offset: isize| -> usize {
+            let i = i0 as isize + offset;
+            if self.loop_audio {
+                i.rem_euclid(len as isize) as usize
+            } else {
+                i.clamp(0, len as isize - 1) as usize
+            }
+        };
+        let p0 = self.samples[idx_at(-1)];
+        let p1 = self.samples[i0];
+        let p2 = self.samples[i1];
+        let p3 = self.samples[idx_at(2)];
         let frac = (self.pos - self.pos.floor()) as f32;
-        let s0 = self.samples[i0];
-        let s1 = self.samples[i1];
         self.pos += self.step;
         if self.loop_audio && self.pos >= len as f64 {
             self.pos -= len as f64;
         }
-        (s0 + (s1 - s0) * frac).clamp(-1.0, 1.0)
+        catmull_rom(p0, p1, p2, p3, frac).clamp(-1.0, 1.0)
     }
 }
 

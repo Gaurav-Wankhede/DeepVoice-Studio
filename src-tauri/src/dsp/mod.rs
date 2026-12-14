@@ -17,3 +17,4 @@ pub(crate) mod resample;
 pub mod smooth_voice;
 pub mod sonar_eq;
 pub(crate) mod speech;
+mod wire_clean;

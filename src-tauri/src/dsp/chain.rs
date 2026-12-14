@@ -20,6 +20,7 @@ pub struct BlockMetrics {
 pub struct DeepVoiceChain {
     sample_rate: f32,
     current_params: DspParams,
+    wire_clean: super::wire_clean::WireClean,
     cleanup: super::cleanup::Cleanup,
     dereverb: super::dereverb::DeReverb,
     smooth_voice: super::smooth_voice::SmoothVoice,
@@ -43,6 +44,7 @@ impl DeepVoiceChain {
         Self {
             sample_rate,
             current_params: params,
+            wire_clean: super::wire_clean::WireClean::new(sample_rate),
             cleanup: super::cleanup::Cleanup::new(sample_rate),
             dereverb: super::dereverb::DeReverb::new(sample_rate),
             smooth_voice: super::smooth_voice::SmoothVoice::new(sample_rate),
@@ -153,6 +155,7 @@ impl DeepVoiceChain {
 
     /// Clears every recursive state (filters, envelopes, lookahead buffer).
     fn reset_runtime_state(&mut self) {
+        self.wire_clean.reset();
         self.cleanup = super::cleanup::Cleanup::new(self.sample_rate);
         self.dereverb.reset();
         self.smooth_voice.reset();
@@ -193,6 +196,16 @@ impl DeepVoiceChain {
                     *s *= gain_lin;
                 }
             }
+
+            // 1a. Zero-latency loose-wire click & 50/60 Hz / USB buzz cleanup
+            let wire_strength = self
+                .current_params
+                .noise_reduction
+                .max(self.current_params.ai_mix)
+                .max(self.current_params.earphone);
+            let hum_strength = if wire_strength > 0.01 { 1.0 } else { 0.0 };
+            self.wire_clean
+                .process_block(samples, wire_strength, hum_strength);
 
             // Avoid double-suppressing broadband noise when DeepFilterNet3 AI is active,
             // but keep full breath/wind suppression active for close-mic airflow protection.

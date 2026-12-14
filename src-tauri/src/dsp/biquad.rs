@@ -47,6 +47,38 @@ impl BiquadCoeffs {
         c
     }
 
+    /// 2nd-order RBJ Notch Filter for surgical electrical hum removal.
+    pub fn notch(sample_rate: f32, freq_hz: f32, q: f32) -> Self {
+        let clamped_f = freq_hz.clamp(20.0, sample_rate * 0.45);
+        let w0 = TAU * clamped_f / sample_rate;
+        let cos_w0 = w0.cos();
+        let alpha = w0.sin() / (2.0 * q.max(0.5));
+        let a0 = 1.0 + alpha;
+        Self {
+            b0: 1.0 / a0,
+            b1: (-2.0 * cos_w0) / a0,
+            b2: 1.0 / a0,
+            a1: (-2.0 * cos_w0) / a0,
+            a2: (1.0 - alpha) / a0,
+        }
+    }
+
+    /// 2nd-order RBJ Constant-Peak Bandpass Filter (0 dB peak at `freq_hz`).
+    pub fn bandpass(sample_rate: f32, freq_hz: f32, q: f32) -> Self {
+        let clamped_f = freq_hz.clamp(20.0, sample_rate * 0.45);
+        let w0 = TAU * clamped_f / sample_rate;
+        let cos_w0 = w0.cos();
+        let alpha = w0.sin() / (2.0 * q.max(0.2));
+        let a0 = 1.0 + alpha;
+        Self {
+            b0: alpha / a0,
+            b1: 0.0,
+            b2: -alpha / a0,
+            a1: (-2.0 * cos_w0) / a0,
+            a2: (1.0 - alpha) / a0,
+        }
+    }
+
     /// RBJ Peaking Parametric EQ Filter.
     pub fn peaking(sample_rate: f32, freq_hz: f32, q: f32, gain_db: f32) -> Self {
         if gain_db.abs() < 0.01 {
