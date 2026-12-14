@@ -218,6 +218,9 @@ pub fn spawn_audio_engine(initial_params: DspParams) -> Result<AudioEngineHandle
             let mut virtual_mic = None;
             let mut disk_prod: Option<rtrb::Producer<DiskFrame>> = None;
             let mut recent = std::collections::VecDeque::<f32>::new();
+            let mut pre_roll_raw = std::collections::VecDeque::<f32>::new();
+            let mut pre_roll_dsp = std::collections::VecDeque::<DiskFrame>::new();
+            let mut pre_roll_cap: usize = 48_000 * 12 / 100;
             let mut recorded_samples: u64 = 0;
             let mut capture_drops_at_start: u64 = 0;
             let mut meters_connected = true;
@@ -257,6 +260,11 @@ pub fn spawn_audio_engine(initial_params: DspParams) -> Result<AudioEngineHandle
                                 }
                                 TestAction::Start => {
                                     test.prepare(raw_block.len());
+                                    if !pre_roll_raw.is_empty() {
+                                        let (a, b) = pre_roll_raw.as_slices();
+                                        test.apply(a);
+                                        test.apply(b);
+                                    }
                                     testing = true;
                                     Ok(None)
                                 }
@@ -281,14 +289,24 @@ pub fn spawn_audio_engine(initial_params: DspParams) -> Result<AudioEngineHandle
                                     Err("End the mic test before recording".into())
                                 }
                                 Some(sr) => {
-                                    skip = speech.latency();
+                                    skip = 0;
                                     pending = 0;
                                     stopping = false;
-                                    // Replacing a stuck producer drops it, which lets the
-                                    // previous writer drain and finalize.
-                                    disk_prod = Some(producer);
                                     recent.clear();
                                     recorded_samples = 0;
+                                    let mut prod = producer;
+                                    while let Some(frame) = pre_roll_dsp.pop_front() {
+                                        if recent.len() == recent.capacity() {
+                                            recent.pop_front();
+                                        }
+                                        recent.push_back(frame.processed);
+                                        if prod.push(frame).is_ok() {
+                                            recorded_samples += 1;
+                                        }
+                                    }
+                                    // Replacing a stuck producer drops it, which lets the
+                                    // previous writer drain and finalize.
+                                    disk_prod = Some(prod);
                                     capture_drops_at_start =
                                         dsp_capture_drops.load(Ordering::Relaxed);
                                     dsp_disk_drops.store(0, Ordering::Relaxed);
@@ -309,8 +327,11 @@ pub fn spawn_audio_engine(initial_params: DspParams) -> Result<AudioEngineHandle
                             }
                         }
                         DspControlMsg::StopDiskCapture => {
-                            // Flush exactly the captured duration, even if the mic stops.
-                            stopping = disk_prod.is_some();
+                            // Flush the audio currently inside Speech's latency delay line.
+                            if disk_prod.is_some() && !stopping {
+                                pending += speech.latency();
+                                stopping = true;
+                            }
                             if pending == 0 {
                                 disk_prod = None;
                                 stopping = false;
@@ -341,6 +362,9 @@ pub fn spawn_audio_engine(initial_params: DspParams) -> Result<AudioEngineHandle
                             test.prepare(raw_block.len());
                             recent =
                                 std::collections::VecDeque::with_capacity(new_sr as usize * 12);
+                            pre_roll_cap = new_sr as usize * 12 / 100;
+                            pre_roll_raw = std::collections::VecDeque::with_capacity(pre_roll_cap);
+                            pre_roll_dsp = std::collections::VecDeque::with_capacity(pre_roll_cap);
                             testing = false;
                             sample_rate = Some(new_sr);
                         }
@@ -373,6 +397,10 @@ pub fn spawn_audio_engine(initial_params: DspParams) -> Result<AudioEngineHandle
                 }
                 if testing {
                     test.apply(&raw_block);
+                } else if pre_roll_cap > 0 {
+                    let excess = (pre_roll_raw.len() + raw_block.len()).saturating_sub(pre_roll_cap);
+                    pre_roll_raw.drain(..excess);
+                    pre_roll_raw.extend(&raw_block);
                 }
                 let metrics = match speech.process(&raw_block, *preset_output.read()) {
                     Ok(metrics) => metrics,
@@ -388,6 +416,14 @@ pub fn spawn_audio_engine(initial_params: DspParams) -> Result<AudioEngineHandle
                 }
                 if let Some(tx) = virtual_mic.as_mut() {
                     let _ = tx.push_entire_slice(&speech.output);
+                }
+
+                if disk_prod.is_none() && pre_roll_cap > 0 {
+                    let excess = (pre_roll_dsp.len() + raw_block.len()).saturating_sub(pre_roll_cap);
+                    pre_roll_dsp.drain(..excess);
+                    for (&processed, &raw) in speech.output.iter().zip(&speech.raw) {
+                        pre_roll_dsp.push_back(DiskFrame { processed, raw });
+                    }
                 }
 
                 if let Some(prod) = disk_prod.as_mut() {

@@ -402,6 +402,9 @@ impl DspParams {
             PresetId::CleanStudio | PresetId::Custom => Self {
                 preset_id: id,
                 input_gain_db: 0.5,
+                voice_focus: 0.35,
+                earphone: 0.65,
+                de_reverb: 0.25,
                 de_esser: 0.30,
                 gate_open_db: -44.0,
                 hpf_hz: 95.0,

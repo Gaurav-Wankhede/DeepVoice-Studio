@@ -281,6 +281,47 @@ mod tests {
     }
 
     #[test]
+    fn test_preview_retains_gentle_sentence_opener_before_loud_speech() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("edge_cases.wav");
+        std::fs::write(&source, include_bytes!("testdata/voice_noise_edge_cases.wav")).unwrap();
+        let reader = hound::WavReader::open(&source).unwrap();
+        let rate = reader.spec().sample_rate;
+        let real: Vec<f32> = reader
+            .into_samples::<i32>()
+            .map(|x| x.unwrap() as f32 / 8_388_608.0)
+            .collect();
+        let fg = &real[(0.3 * rate as f32) as usize..(1.1 * rate as f32) as usize];
+
+        // 300 ms quiet floor -> 400 ms gentle real-human sentence opener (0.18x ~ -15 dB)
+        // -> 800 ms full stressed real-human speech (1.0x)
+        let mut samples = vec![0.0004f32; rate as usize * 3 / 10];
+        let opener_len = rate as usize * 4 / 10;
+        samples.extend(fg.iter().take(opener_len).map(|&s| s * 0.18));
+        samples.extend_from_slice(fg);
+
+        let mut params = DspParams::from_preset(PresetId::CleanStudio);
+        params.close_rms = crate::dsp::focus::reference(&samples, rate).unwrap_or(0.0);
+        let wav = test_preview(&samples, rate, params).unwrap();
+        let out: Vec<f32> = hound::WavReader::new(Cursor::new(wav))
+            .unwrap()
+            .samples::<i16>()
+            .map(|s| s.unwrap() as f32 / 32768.0)
+            .collect();
+
+        let opener_start = rate as usize * 30 / 100;
+        let opener_end = rate as usize * 68 / 100;
+        let rms_slice = |xs: &[f32]| (xs.iter().map(|x| x * x).sum::<f32>() / xs.len() as f32).sqrt();
+        let raw_opener = rms_slice(&samples[opener_start..opener_end]);
+        let proc_opener = rms_slice(&out[opener_start..opener_end]);
+        let change_db = 20.0 * (proc_opener / raw_opener.max(1e-6)).log10();
+        assert!(
+            change_db > -6.0,
+            "gentle opener ('I am') dropped by {change_db:.1} dB (expected > -6.0 dB)"
+        );
+    }
+
+    #[test]
     fn production_chain_reduces_a_mic_impact_without_cutting_the_voice() {
         let rate = 48_000usize;
         let mut clean = vec![0.0f32; rate * 2];

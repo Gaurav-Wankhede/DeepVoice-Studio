@@ -13,6 +13,8 @@ pub(super) struct Cleanup {
     frame: usize,
     airy_frames: u8,
     airflow_frames: u8,
+    onset_guard: u8,
+    prev_total: f32,
     recover: f32,
     reduce: f32,
     airflow_reduce: f32,
@@ -39,6 +41,8 @@ impl Cleanup {
             frame: (rate * 0.01).round().max(1.0) as usize,
             airy_frames: 0,
             airflow_frames: 0,
+            onset_guard: 0,
+            prev_total: 0.0,
             recover: pole(120.0),
             reduce: pole(12.0),
             airflow_reduce: pole(180.0),
@@ -94,11 +98,19 @@ impl Cleanup {
         let high = power[2] / (total + 1e-12);
         let crossing_rate = self.crossings as f32 / self.frame as f32;
         let low_to_mid_db = 10.0 * ((power[0] + 1e-12) / (power[1] + power[2] + 1e-12)).log10();
+        if total > self.prev_total.max(1e-5) * 2.1 && low_to_mid_db <= 5.5 {
+            self.onset_guard = 4;
+            self.airflow_frames = 0;
+        } else {
+            self.onset_guard = self.onset_guard.saturating_sub(1);
+        }
+        self.prev_total = total;
         let periodicity = self.pitch.periodicity();
         // Airflow tends to put disproportionate energy below 200 Hz without
-        // stable pitch. This avoids the old unconditional bass cut on voiced
-        // notes while retaining the fast transient/noise checks as fallbacks.
-        let aperiodic_wind = low_to_mid_db > 4.0 && periodicity < 0.45;
+        // stable pitch. Wait for the 30 ms pitch ring to fill after a sudden
+        // quiet->speech rise so opening vowels ("I am") are never flagged as wind.
+        let aperiodic_wind =
+            self.onset_guard == 0 && low_to_mid_db > 4.0 && periodicity < 0.45;
         let turbulent_burst = low_mid > 0.70 && high < 0.28 && crossing_rate > 0.045;
         let airflow = total > 0.00003 && (aperiodic_wind || turbulent_burst);
         let airy = power[0] < 0.18 * total && total < 0.08;

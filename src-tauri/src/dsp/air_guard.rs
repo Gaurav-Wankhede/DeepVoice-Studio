@@ -11,6 +11,7 @@ pub(super) struct AirGuard {
     pitch: PitchRing,
     aperiodic_frames: u8,
     air_hold: u8,
+    onset_guard: u8,
     steady_tonal_frames: u8,
 }
 
@@ -40,6 +41,7 @@ impl AirGuard {
             pitch: PitchRing::new(sample_rate),
             aperiodic_frames: 0,
             air_hold: 0,
+            onset_guard: 0,
             steady_tonal_frames: 0,
         }
     }
@@ -69,12 +71,24 @@ impl AirGuard {
             self.pitch.push_sample(low_lp);
         }
 
+        // Give PitchRing 40 ms (4 frames) to fill with a newly started word
+        // before treating transitional correlation drops as aperiodic wind.
+        if rms > previous_rms.max(0.002) * 1.45 && sub_sq <= tot_sq * 0.72 {
+            self.onset_guard = 4;
+            self.aperiodic_frames = 0;
+            self.air_hold = 0;
+        } else {
+            self.onset_guard = self.onset_guard.saturating_sub(1);
+        }
+
         let periodicity = if rms > 0.006 && low_sq > tot_sq * 0.35 {
             self.pitch.periodicity()
         } else {
             1.0
         };
-        let aperiodic_low = rms > 0.008 && low_sq > tot_sq * 0.40 && periodicity < 0.42;
+        let pitch_settled = self.onset_guard == 0;
+        let aperiodic_low =
+            pitch_settled && rms > 0.008 && low_sq > tot_sq * 0.40 && periodicity < 0.42;
         if periodicity >= 0.48 {
             self.aperiodic_frames = 0;
             self.air_hold = 0;
@@ -85,9 +99,14 @@ impl AirGuard {
         }
 
         let instant_air = tot_sq > 1e-6 * dry.len() as f32
-            && ((sub_sq > tot_sq * 0.50 && periodicity < 0.48)
-                || (rms > 0.015 && low_sq > tot_sq * 0.52 && periodicity < 0.38 && crossings >= 12)
-                || (low_sq > tot_sq * 0.60 && voice < 0.50 && crossings >= 20)
+            && ((sub_sq > tot_sq * 0.72 && periodicity < 0.48)
+                || (pitch_settled
+                    && ((sub_sq > tot_sq * 0.50 && periodicity < 0.48)
+                        || (rms > 0.015
+                            && low_sq > tot_sq * 0.52
+                            && periodicity < 0.38
+                            && crossings >= 12)
+                        || (low_sq > tot_sq * 0.60 && voice < 0.50 && crossings >= 20)))
                 || (low_sq > tot_sq * 0.15 && crossings >= 80));
         if instant_air || self.aperiodic_frames >= 2 {
             self.air_hold = 5;
@@ -95,17 +114,19 @@ impl AirGuard {
             self.air_hold = self.air_hold.saturating_sub(1);
         }
 
+        // Only attenuate ultra-quiet sustained background drones (< -18 dB below close voice, >= 450 ms)
+        // so normal -7..-18 dB unstressed voice syllables ("I am") are never touched.
         let distant_tonal =
-            steady && crossings >= 2 && crossings * 3 <= dry.len() && rms < focus_ref * 0.45 && rms > 0.002;
+            steady && crossings >= 2 && crossings * 3 <= dry.len() && rms < focus_ref * 0.12 && rms > 0.002;
         self.steady_tonal_frames = if rms > previous_rms * 2.0 {
             0
         } else if distant_tonal {
-            self.steady_tonal_frames.saturating_add(1).min(45)
+            self.steady_tonal_frames.saturating_add(1).min(65)
         } else {
             self.steady_tonal_frames.saturating_sub(3)
         };
         let tonal_duck =
-            ((self.steady_tonal_frames as f32 - 20.0) / 15.0).clamp(0.0, 0.88) * tonal_strength;
+            ((self.steady_tonal_frames as f32 - 45.0) / 20.0).clamp(0.0, 0.88) * tonal_strength;
 
         AirDecision {
             air_onset: self.air_hold > 0,
