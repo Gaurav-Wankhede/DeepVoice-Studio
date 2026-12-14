@@ -477,12 +477,19 @@ pub(crate) mod tests {
             comp_threshold_db: -14.0,
             comp_ratio: 1.0,
             comp_makeup_db: 0.0,
+            comp_attack_ms: 8.0,
+            comp_release_ms: 95.0,
             sub_warmth_mix: 0.0,
             smooth_voice: 0.0,
             de_reverb: 0.0,
             dynamic_eq: 0.0,
             auto_level: 0.0,
             parallel_comp: 0.0,
+            macro_bass_db: 0.0,
+            macro_voice_db: 0.0,
+            macro_treble_db: 0.0,
+            smart_volume: crate::dsp::chain::SmartVolumeMode::Off,
+            volume_boost_db: 0.0,
         }
     }
 

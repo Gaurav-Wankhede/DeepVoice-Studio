@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use crate::actor::studio_actor::StudioHandle;
-use crate::dsp::chain::{DspParams, PresetId};
+use crate::dsp::chain::{DspParams, PresetId, SmartVolumeMode};
 
 pub async fn dispatch(
     cmd: &str,
@@ -33,6 +33,13 @@ pub async fn dispatch(
                 .and_then(Value::as_f64)
                 .ok_or_else(|| "missing numeric ai_mix".to_string())?;
             params.ai_mix = ai_mix as f32;
+        }
+        "set_smart_volume" => {
+            let mode_val = args
+                .get("smart_volume")
+                .ok_or_else(|| "missing smart_volume".to_string())?;
+            params.smart_volume = serde_json::from_value::<SmartVolumeMode>(mode_val.clone())
+                .map_err(|e| format!("invalid smart_volume: {e}"))?;
         }
         "toggle_bypass" => {
             params.bypass = !params.bypass;

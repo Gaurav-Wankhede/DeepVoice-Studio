@@ -98,6 +98,8 @@ const els = {
   endTest: document.getElementById("endTest"),
   testStatus: document.getElementById("testStatus"),
   slAi: document.getElementById("slAi"),
+  smartVolumeSelect: document.getElementById("smartVolumeSelect"),
+  eqCurveSvg: document.getElementById("eqCurveSvg"),
   chainAi: document.getElementById("chainAi"),
   tuneGrid: document.getElementById("tuneGrid"),
   monitorBtn: document.getElementById("monitorBtn"),
@@ -161,6 +163,10 @@ function syncSlidersFromParams(p) {
     : "Voice Focus adapts automatically. Test Mic learns your speaking level.";
   els.slAi.value = Math.round(p.ai_mix * 100);
   els.slAi.disabled = !!p.bypass;
+  if (els.smartVolumeSelect && p.smart_volume) {
+    els.smartVolumeSelect.value = p.smart_volume;
+    els.smartVolumeSelect.disabled = !!p.bypass;
+  }
   window.DeepVoiceSDUI.paintParams(p);
 }
 
@@ -804,6 +810,8 @@ async function init() {
   await window.DeepVoiceSDUI.init(invoke, {
     presetSelect: els.presetSelect,
     aiSelect: els.slAi,
+    smartVolSelect: els.smartVolumeSelect,
+    eqSvg: els.eqCurveSvg,
     tuneGrid: els.tuneGrid,
     onFieldChange: (field, value) =>
       editDsp(() => invoke("dispatch_sdui_action", { cmd: "set_dsp_field", args: { field, value } })),
@@ -1009,6 +1017,10 @@ els.presetSelect.addEventListener("change", () => chooseProfile(els.presetSelect
 els.slAi.addEventListener("change", () => {
   const ai_mix = Number(els.slAi.value)/100;
   return editDsp(() => invoke("dispatch_sdui_action", { cmd: "set_ai_mix", args: { ai_mix } }));
+});
+els.smartVolumeSelect?.addEventListener("change", () => {
+  const smart_volume = els.smartVolumeSelect.value;
+  return editDsp(() => invoke("dispatch_sdui_action", { cmd: "set_smart_volume", args: { smart_volume } }));
 });
 async function chooseProfile(presetId, initialAi) {
   if (presetId === "custom" && !customProfile) return;

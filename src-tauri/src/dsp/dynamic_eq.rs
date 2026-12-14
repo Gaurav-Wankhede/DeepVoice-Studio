@@ -1,30 +1,6 @@
 use std::f32::consts::TAU;
 
-use super::biquad::BiquadCoeffs;
-
-struct BiquadState {
-    z1: f32,
-    z2: f32,
-}
-
-impl BiquadState {
-    const fn new() -> Self {
-        Self { z1: 0.0, z2: 0.0 }
-    }
-
-    fn reset(&mut self) {
-        self.z1 = 0.0;
-        self.z2 = 0.0;
-    }
-
-    #[inline(always)]
-    fn tick(&mut self, x: f32, c: &BiquadCoeffs) -> f32 {
-        let y = c.b0 * x + self.z1;
-        self.z1 = c.b1 * x - c.a1 * y + self.z2 + 1.0e-20;
-        self.z2 = c.b2 * x - c.a2 * y + 1.0e-20;
-        y
-    }
-}
+use super::biquad::{BiquadCoeffs, BiquadState};
 
 fn bandpass_coeffs(sample_rate: f32, freq_hz: f32, q: f32) -> BiquadCoeffs {
     let f = freq_hz.clamp(20.0, sample_rate * 0.45);

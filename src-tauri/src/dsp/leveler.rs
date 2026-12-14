@@ -28,6 +28,12 @@ impl AutoLeveler {
         }
     }
 
+    pub fn set_target_db(&mut self, target_rms_db: Option<f32>) {
+        if let Some(target) = target_rms_db {
+            self.target_rms_db = target;
+        }
+    }
+
     pub fn set_active(&mut self, active: bool) {
         self.active = active;
     }

@@ -258,6 +258,11 @@ fn get_studio_schema() -> sdui::schema::StudioSchema {
 }
 
 #[tauri::command]
+fn get_eq_curve(params: DspParams, sample_rate: Option<f32>) -> Vec<dsp::sonar_eq::EqCurvePoint> {
+    dsp::chain::DeepVoiceChain::preview_eq_curve(sample_rate.unwrap_or(48_000.0), &params)
+}
+
+#[tauri::command]
 async fn dispatch_sdui_action(
     cmd: String,
     args: serde_json::Value,
@@ -589,6 +594,7 @@ pub fn run() {
             apply_preset,
             update_dsp_params,
             get_studio_schema,
+            get_eq_curve,
             dispatch_sdui_action,
             create_project,
             pick_folder,

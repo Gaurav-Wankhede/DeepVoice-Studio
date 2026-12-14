@@ -82,6 +82,7 @@ details summary{font-size:12px}
 .feedback{display:flex;gap:12px;margin-top:9px;overflow-wrap:anywhere}
 .feedback:has(#testStatus:empty):has(#monitorRoute:empty):has(#virtualMicRoute:empty):has(#statusMessage:empty){display:none}
 #testStatus,.master-summary,.chain-btn{color:var(--mint)}
+#eqCurveSvg{width:100%;height:96px;background:#101318;border:1px solid var(--edge);border-radius:10px;margin-bottom:12px;display:block}
 #restartBar{margin-top:10px}
 .chunk-row{margin-bottom:7px;background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:12px 14px;flex-wrap:wrap}
 .chunk-info{min-width:0;flex:1 1 155px}

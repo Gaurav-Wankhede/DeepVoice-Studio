@@ -37,7 +37,12 @@ window.DeepVoiceSDUI = (() => {
     return { label, input, valB, spec: p };
   }
 
-  async function init(invoke, { presetSelect, aiSelect, tuneGrid, onFieldChange }) {
+  let invokeFn = null;
+  let eqSvgEl = null;
+
+  async function init(invoke, { presetSelect, aiSelect, smartVolSelect, eqSvg, tuneGrid, onFieldChange }) {
+    invokeFn = invoke;
+    eqSvgEl = eqSvg || null;
     schema = await invoke("get_studio_schema");
 
     if (presetSelect) {
@@ -66,6 +71,17 @@ window.DeepVoiceSDUI = (() => {
       }
     }
 
+    if (smartVolSelect && schema.smart_volume_modes) {
+      smartVolSelect.innerHTML = "";
+      for (const mode of schema.smart_volume_modes) {
+        const opt = document.createElement("option");
+        opt.value = mode.id;
+        opt.textContent = mode.label;
+        if (mode.selected) opt.selected = true;
+        smartVolSelect.appendChild(opt);
+      }
+    }
+
     if (tuneGrid && schema.root?.children) {
       tuneGrid.innerHTML = "";
       sliderRefs.clear();
@@ -80,6 +96,34 @@ window.DeepVoiceSDUI = (() => {
     return schema;
   }
 
+  async function renderEqCurve(params, targetSvg = eqSvgEl) {
+    if (!invokeFn || !targetSvg || !params) return;
+    try {
+      const pts = await invokeFn("get_eq_curve", { params });
+      if (!pts?.length) return;
+      const w = 600;
+      const h = 110;
+      const pad = 10;
+      const toY = (db) => {
+        const norm = Math.max(-18, Math.min(18, db));
+        return h * 0.5 - (norm / 18) * (h * 0.5 - pad);
+      };
+      const pathD = pts
+        .map((pt, i) => {
+          const x = (i / (pts.length - 1)) * w;
+          const y = toY(pt.gain_db);
+          return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+        })
+        .join(" ");
+      targetSvg.innerHTML = `
+        <line x1="0" y1="${h / 2}" x2="${w}" y2="${h / 2}" stroke="#2f3745" stroke-width="1" stroke-dasharray="4 4"/>
+        <path d="${pathD}" fill="none" stroke="#8cf2d4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      `;
+    } catch {
+      /* ignore transient IPC errors during shutdown */
+    }
+  }
+
   function paintParams(params) {
     if (!params) return;
     for (const [field, ref] of sliderRefs.entries()) {
@@ -91,6 +135,7 @@ window.DeepVoiceSDUI = (() => {
       ref.input.disabled =
         !!params.bypass || ((field === "noise_reduction" || field === "gate_open_db") && aiActive);
     }
+    renderEqCurve(params);
   }
 
   function renderChainControls(container, params, onFieldChange) {

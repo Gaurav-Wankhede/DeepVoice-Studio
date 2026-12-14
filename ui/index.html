@@ -63,6 +63,7 @@
       <div class="profile-bar">
         <label title="Affects live monitoring and new takes. When a take is open, changing this opens its reprocessed preview.">Voice profile <select id="presetSelect" class="select-input"></select></label>
         <label>AI cancellation<select id="slAi"></select></label>
+        <label title="ASM Smart Volume target loudness">Smart Volume<select id="smartVolumeSelect"></select></label>
         <label>Pace
           <select id="channel">
             <option value="clarity">150 WPM</option>
@@ -73,6 +74,7 @@
         <button id="tuneToggleBtn" aria-expanded="false">Tune ▾</button>
       </div>
       <div class="tune-drawer hidden" id="tuneDrawer">
+        <svg id="eqCurveSvg" viewBox="0 0 600 110" aria-label="Parametric EQ Curve"></svg>
         <div class="slider-grid" id="tuneGrid"></div>
         
         <div class="row stats" id="focusHint">Voice Focus adapts automatically. Test Mic learns your speaking level.</div>

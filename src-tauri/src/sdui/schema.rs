@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
-use crate::dsp::chain::{DspParams, PresetId};
+use crate::dsp::chain::{DspParams, PresetId, SmartVolumeMode};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StudioSchema {
@@ -11,8 +11,16 @@ pub struct StudioSchema {
     pub default_params: DspParams,
     pub profiles: Vec<ProfileSpec>,
     pub ai_levels: Vec<AiLevelSpec>,
+    pub smart_volume_modes: Vec<SmartVolumeSpec>,
     pub sliders: Vec<SliderSpec>,
     pub root: WidgetNode,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmartVolumeSpec {
+    pub id: SmartVolumeMode,
+    pub label: &'static str,
+    pub selected: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,6 +77,46 @@ pub fn build_studio_schema() -> StudioSchema {
             scale: 1.0,
             unit: " dB",
             tooltip: None,
+        },
+        SliderSpec {
+            field: "macro_bass_db",
+            label: "Macro: Bass",
+            min: -12.0,
+            max: 12.0,
+            step: 0.5,
+            scale: 1.0,
+            unit: " dB",
+            tooltip: Some("ASM 105 Hz low-shelf bass macro."),
+        },
+        SliderSpec {
+            field: "macro_voice_db",
+            label: "Macro: Voice",
+            min: -12.0,
+            max: 12.0,
+            step: 0.5,
+            scale: 1.0,
+            unit: " dB",
+            tooltip: Some("ASM 2.4 kHz vocal articulation macro."),
+        },
+        SliderSpec {
+            field: "macro_treble_db",
+            label: "Macro: Treble",
+            min: -12.0,
+            max: 12.0,
+            step: 0.5,
+            scale: 1.0,
+            unit: " dB",
+            tooltip: Some("ASM 8.5 kHz high-shelf air/treble macro."),
+        },
+        SliderSpec {
+            field: "volume_boost_db",
+            label: "Volume Boost",
+            min: 0.0,
+            max: 12.0,
+            step: 0.5,
+            scale: 1.0,
+            unit: " dB",
+            tooltip: Some("ASM 0..+12 dB output boost before the -1 dBFS limiter."),
         },
         SliderSpec {
             field: "warmth_115hz_db",
@@ -202,12 +250,32 @@ pub fn build_studio_schema() -> StudioSchema {
         },
         SliderSpec {
             field: "comp_ratio",
-            label: "Compression",
+            label: "Comp Ratio",
             min: 1.0,
             max: 8.0,
             step: 0.1,
             scale: 1.0,
             unit: ":1",
+            tooltip: None,
+        },
+        SliderSpec {
+            field: "comp_attack_ms",
+            label: "Comp Attack",
+            min: 1.0,
+            max: 50.0,
+            step: 1.0,
+            scale: 1.0,
+            unit: " ms",
+            tooltip: None,
+        },
+        SliderSpec {
+            field: "comp_release_ms",
+            label: "Comp Release",
+            min: 20.0,
+            max: 400.0,
+            step: 5.0,
+            scale: 1.0,
+            unit: " ms",
             tooltip: None,
         },
         SliderSpec {
@@ -305,6 +373,12 @@ pub fn build_studio_schema() -> StudioSchema {
             AiLevelSpec { value: 65, label: "Medium (65%)", selected: false },
             AiLevelSpec { value: 80, label: "Studio (80%)", selected: true },
             AiLevelSpec { value: 100, label: "Maximum (100%)", selected: false },
+        ],
+        smart_volume_modes: vec![
+            SmartVolumeSpec { id: SmartVolumeMode::Off, label: "Off", selected: false },
+            SmartVolumeSpec { id: SmartVolumeMode::Quiet, label: "Quiet (-23 dB)", selected: false },
+            SmartVolumeSpec { id: SmartVolumeMode::Balanced, label: "Balanced (-18.5 dB)", selected: true },
+            SmartVolumeSpec { id: SmartVolumeMode::Loud, label: "Loud (-14.5 dB)", selected: false },
         ],
         sliders,
         root: WidgetNode {

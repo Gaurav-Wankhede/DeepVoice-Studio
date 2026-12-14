@@ -93,6 +93,79 @@ impl BiquadCoeffs {
             a2: ((a + 1.0) - (a - 1.0) * cos_w0 - two_sqrt_a_alpha) / a0,
         }
     }
+
+    /// RBJ Low-Shelf Filter (Arctis Sound Manager Bass macro).
+    pub fn low_shelf(sample_rate: f32, freq_hz: f32, slope: f32, gain_db: f32) -> Self {
+        if gain_db.abs() < 0.01 {
+            return Self::bypass();
+        }
+        let clamped_f = freq_hz.clamp(25.0, sample_rate * 0.45);
+        let a = 10.0_f32.powf(gain_db / 40.0);
+        let w0 = TAU * clamped_f / sample_rate;
+        let cos_w0 = w0.cos();
+        let sin_w0 = w0.sin();
+        let alpha = sin_w0
+            * 0.5
+            * ((a + 1.0 / a) * (1.0 / slope.max(0.1) - 1.0) + 2.0)
+                .max(0.0)
+                .sqrt();
+        let two_sqrt_a_alpha = 2.0 * a.sqrt() * alpha;
+
+        let a0 = (a + 1.0) + (a - 1.0) * cos_w0 + two_sqrt_a_alpha;
+        Self {
+            b0: (a * ((a + 1.0) - (a - 1.0) * cos_w0 + two_sqrt_a_alpha)) / a0,
+            b1: (2.0 * a * ((a - 1.0) - (a + 1.0) * cos_w0)) / a0,
+            b2: (a * ((a + 1.0) - (a - 1.0) * cos_w0 - two_sqrt_a_alpha)) / a0,
+            a1: (-2.0 * ((a - 1.0) + (a + 1.0) * cos_w0)) / a0,
+            a2: ((a + 1.0) + (a - 1.0) * cos_w0 - two_sqrt_a_alpha) / a0,
+        }
+    }
+
+    /// Exact magnitude response |H(e^{j*w})| in dB at `freq_hz` for Sonar EQ plotting.
+    pub fn magnitude_db(&self, sample_rate: f32, freq_hz: f32) -> f32 {
+        let w = TAU * freq_hz.clamp(1.0, sample_rate * 0.49) / sample_rate;
+        let (sin1, cos1) = w.sin_cos();
+        let (sin2, cos2) = (2.0 * w).sin_cos();
+        let num_re = self.b0 + self.b1 * cos1 + self.b2 * cos2;
+        let num_im = -self.b1 * sin1 - self.b2 * sin2;
+        let den_re = 1.0 + self.a1 * cos1 + self.a2 * cos2;
+        let den_im = -self.a1 * sin1 - self.a2 * sin2;
+        let num_sq = num_re * num_re + num_im * num_im;
+        let den_sq = (den_re * den_re + den_im * den_im).max(1.0e-18);
+        10.0 * (num_sq / den_sq).max(1.0e-12).log10()
+    }
+}
+
+/// Reusable Direct-Form II Transposed biquad state (shared across DynamicEQ and SonarMacroEQ).
+#[derive(Debug, Clone, Copy)]
+pub struct BiquadState {
+    z1: f32,
+    z2: f32,
+}
+
+impl Default for BiquadState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BiquadState {
+    pub const fn new() -> Self {
+        Self { z1: 0.0, z2: 0.0 }
+    }
+
+    pub fn reset(&mut self) {
+        self.z1 = 0.0;
+        self.z2 = 0.0;
+    }
+
+    #[inline(always)]
+    pub fn tick(&mut self, x: f32, c: &BiquadCoeffs) -> f32 {
+        let y = c.b0 * x + self.z1;
+        self.z1 = c.b1 * x - c.a1 * y + self.z2 + 1.0e-20;
+        self.z2 = c.b2 * x - c.a2 * y + 1.0e-20;
+        y
+    }
 }
 
 /// Evaluates 8 cascaded serial EQ bands in parallel using 8-lane SIMD pipelining (`wide::f32x8`).
