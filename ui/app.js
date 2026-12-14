@@ -861,12 +861,13 @@ async function init() {
       if (last==="decode" || last==="clarity") last="clarity_low";
       const level = storage?.getItem("deepvoice.ai");
       if (["0","0.45","0.65","0.8","0.85","1"].includes(level)) ai = Number(level);
+      else ai = undefined;
 
       if ((last==="custom" && !customProfile) ||
           (els.presetSelect.options && !Array.from(els.presetSelect.options).some(o=>o.value===last))) last="clean_studio";
       pace = storage?.getItem("deepvoice.pace");
     } catch {setStatus("Using default profile");}
-    await chooseProfile(last,ai);
+    await chooseProfile(last, ai);
     if (["clarity","deep_voice","off"].includes(pace)) {
       els.channel.value=pace;
       try {window.localStorage?.setItem("deepvoice.pace",pace);} catch {}
@@ -1024,15 +1025,23 @@ els.smartVolumeSelect?.addEventListener("change", () => {
 });
 async function chooseProfile(presetId, initialAi) {
   if (presetId === "custom" && !customProfile) return;
-  await editDsp(async p => {
+  await editDsp(async () => {
     if (presetId === "custom") {
       return invoke("update_dsp_params", {
-        params: { ...customProfile, close_rms: micReference(), ai_mix: initialAi ?? p.ai_mix },
+        params: {
+          ...customProfile,
+          close_rms: micReference(),
+          ...(initialAi !== undefined ? { ai_mix: initialAi } : {}),
+        },
       });
     }
     return invoke("dispatch_sdui_action", {
       cmd: "select_profile",
-      args: { preset_id: presetId, close_rms: micReference(), ai_mix: initialAi ?? p.ai_mix },
+      args: {
+        preset_id: presetId,
+        close_rms: micReference(),
+        ...(initialAi !== undefined ? { ai_mix: initialAi } : {}),
+      },
     });
   });
   if (state.dspParams?.preset_id === presetId) {
@@ -1215,7 +1224,7 @@ els.chainProfile.addEventListener("change",async () => {
   try {
     const params = presetId==="custom" ? (current.draft || customProfile) : await invoke("preview_profile",{presetId});
     if (generation !== chainGeneration) return;
-    current.params = {...params,close_rms:current.reference,ai_mix:current.params.ai_mix};
+    current.params = { ...params, close_rms: current.reference };
     paintChain();
     scheduleChain();
   } catch(err) { if(generation===chainGeneration) els.chainMessage.textContent = String(err); }

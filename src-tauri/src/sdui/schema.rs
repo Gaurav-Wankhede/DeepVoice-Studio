@@ -362,6 +362,7 @@ pub fn build_studio_schema() -> StudioSchema {
             ProfileSpec { id: PresetId::ClarityHigh, label: "Clarity (High Pitch)", selected: false, disabled: false },
             ProfileSpec { id: PresetId::ClarityLow, label: "Clarity (Low Pitch)", selected: false, disabled: false },
             ProfileSpec { id: PresetId::CleanStudio, label: "Balanced (Studio)", selected: true, disabled: false },
+            ProfileSpec { id: PresetId::RadioStudio, label: "Radio Broadcast (Audacity)", selected: false, disabled: false },
             ProfileSpec { id: PresetId::NoisyRoom, label: "Noisy Room (Max AI)", selected: false, disabled: false },
             ProfileSpec { id: PresetId::LessNasal, label: "Less Nasal", selected: false, disabled: false },
             ProfileSpec { id: PresetId::WalkieTalkie, label: "Walkie Talkie", selected: false, disabled: false },

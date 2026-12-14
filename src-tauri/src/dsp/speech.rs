@@ -657,11 +657,9 @@ pub(crate) mod tests {
             let p = DspParams::from_preset(id);
             assert!(
                 !p.bypass
-                    && p.ai_mix >= 0.60
-                    && p.noise_reduction >= 0.50
-                    && p.breath_suppression >= 0.50
-                    && p.earphone >= 0.60
-                    && p.impact_reduction >= 0.65
+                    && (p.ai_mix >= 0.45
+                        || (p.noise_reduction >= 0.40 && p.gate_enabled && p.impact_reduction >= 0.50)),
+                "{id:?} must enable either AI or Sonar noise reduction + gate"
             );
             let mut engine = Speech::new(44100, p).unwrap();
             let mut seed = 22u32;

@@ -46,7 +46,7 @@ impl DeepVoiceChain {
             cleanup: super::cleanup::Cleanup::new(sample_rate),
             dereverb: super::dereverb::DeReverb::new(sample_rate),
             smooth_voice: super::smooth_voice::SmoothVoice::new(sample_rate),
-            gate: HysteresisGate::new(sample_rate, params.gate_open_db, 5.0, 105.0, -60.0),
+            gate: HysteresisGate::new(sample_rate, params.gate_open_db, 5.0, 80.0, -24.0),
             eq: SimdParametricEq8::new(bands),
             macro_eq: SonarMacroEq::new(
                 sample_rate,
@@ -130,7 +130,7 @@ impl DeepVoiceChain {
         if next.bypass != self.current_params.bypass {
             self.reset_runtime_state();
         }
-        self.gate.configure(next.gate_open_db, 5.0, 105.0, -60.0);
+        self.gate.configure(next.gate_open_db, 5.0, 80.0, -24.0);
         self.eq
             .update_bands(Self::build_eq_bands(self.sample_rate, &next));
         self.macro_eq.configure(

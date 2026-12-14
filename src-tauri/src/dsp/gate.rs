@@ -48,9 +48,9 @@ impl HysteresisGate {
         self.close_thresh_lin = 10.0_f32.powf((open_db - hysteresis_db.abs()) / 20.0);
         self.floor_gain = 10.0_f32.powf(floor_db / 20.0);
         self.hold_samples = ((hold_ms * 0.001) * self.sample_rate) as usize;
-        // Fast opening to retain consonants, smooth release into pauses
+        // Fast opening to retain consonants, smooth 160 ms Audacity/Sonar decay into pauses
         self.att_coeff = 1.0 - (-1.0 / (0.0015 * self.sample_rate)).exp();
-        self.rel_coeff = 1.0 - (-1.0 / (0.060 * self.sample_rate)).exp();
+        self.rel_coeff = 1.0 - (-1.0 / (0.160 * self.sample_rate)).exp();
     }
 
     // A likely speech frame can open up to 6 dB below the chosen threshold.
