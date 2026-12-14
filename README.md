@@ -2,13 +2,13 @@
 
 # DeepVoice Studio
 
-**Native Studio-Quality Microphone DSP & Broadcast Voiceover Recorder for macOS & Linux**
+**Make Any Microphone Sound Like a Recording Studio — on Mac & Linux**
 
-Pure Rust (`wide::f32x8` SIMD + lock-free `rtrb` + `triple_buffer` + Tokio Actor) · Tauri 3.0 · Embedded `DeepFilterNet3` + `RNNoise` · Mobile Companion PWA
+Remove room noise, block blowing air, smooth out raspy voice days, and record crystal-clear voiceovers or live calls—100% offline on your own computer.
 
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-10b981)](#setup-from-scratch)
-[![Rust](https://img.shields.io/badge/rust-1.95%2B-orange)](#prerequisites)
-[![Tauri](https://img.shields.io/badge/tauri-3.0%20alpha-blue)](#setup-from-scratch)
+[![Platform](https://img.shields.io/badge/Works%20On-macOS%20%7C%20Linux-10b981)](#getting-started)
+[![Version](https://img.shields.io/badge/Version-0.1.1-blue)](CHANGELOG.md)
+[![Privacy](https://img.shields.io/badge/Privacy-100%25%20Offline-10b981)](#why-deepvoice-studio)
 
 </div>
 
@@ -16,147 +16,121 @@ Pure Rust (`wide::f32x8` SIMD + lock-free `rtrb` + `triple_buffer` + Tokio Actor
 
 ## Why DeepVoice Studio?
 
-Hardware-free broadcast microphone suites like SteelSeries Sonar are Windows-only. **DeepVoice Studio** brings a low-latency, offline, pure-Rust neural + SIMD studio microphone chain to **macOS and Linux**—built for both **live virtual-mic calls/streaming** and **24-bit multi-chunk voiceover production**.
+Great voice software like SteelSeries Sonar is **Windows-only**. If you record podcasts, YouTube videos, courses, or take calls on a **Mac or Linux**, you usually have to buy expensive hardware or fight complicated audio plugins.
 
-### Key Capabilities
+**DeepVoice Studio gives you one clean window that fixes your voice automatically:**
 
-| Feature | What It Does |
-|---|---|
-| **Neural AI Denoise + 0 ms Airflow Guard** | Embedded `DeepFilterNet3` (`24 dB` attenuation limit for natural vocal warmth) + `RNNoise` VAD, paired with `0 ms` blowing-air onset suppression and `30 ms` input lookahead so initial letters (*"Hello"*) and soft word endings are never clipped. |
-| **Sonar-Inspired AI Presets** | **Off (0%) · Light (45%) · Balanced (65% default) · Strong (85%) · Maximum (100%)** plus 18 tonal profiles (`Clean Studio`, `Deep Voice`, `Broadcast High/Low`, `Podcast Warm`, `Documentary Dark`, `Noisy Room`, `Custom`, etc.). |
-| **Smooth Voice (Subtle AutoTune)** | Real-time YIN `F0` pitch tracker (`75–360 Hz`) + voiced-only overlap-add pitch stabilizer with a `±15 cent` humanize deadzone to smooth cold/hoarse pitch jitter without robotic artifacts. |
-| **Separate Input, Output & Virtual Mic** | Independently select your **Input Microphone**, **Output Device** (used across Live Monitor, Test Mic, and Take Preview), and **Virtual Mic** (`BlackHole 2ch` on macOS / `PipeWire` `Audio/Source/Virtual` on Linux) for Discord, Zoom, OBS, and Meet. |
-| **Non-Destructive Retakes & Auto-Pace** | Mark retakes live (`R`), strip fillers/repeated fragments, and optionally match `150 WPM` or `130 WPM` pacing offline via local `whisper-cli` + `ffmpeg` (`_mastered.wav` + `_analysis.json`). |
-| **Mobile Companion PWA** | Rust/Leptos WASM web app served over an ephemeral Cloudflare Quick Tunnel (`Phone QR`): record voiceovers from iOS Safari or Android Chrome, process them through the desktop DeepVoice DSP chain, and play them back over Wi-Fi. |
-
----
-
-## Real-Time DSP Architecture
-
-```text
-[OS Mic / cpal 0.18]
-   │  (Zero-alloc real-time callback -> mono f32)
-   ▼
-[Lock-free SPSC Ring Buffer (rtrb)]
-   │
-   ▼
-[Dedicated DSP OS Thread (std::thread::spawn)]
-   ├─ 48 kHz FFT Resampler (rubato) -> DeepFilterNet3 (24 dB atten_lim) + RNNoise VAD
-   ├─ 0 ms Blowing-Air Onset Guard + 30 ms Input Lookahead (protects word onsets & endings)
-   ├─ Earphone Low-Band Cleanup + Voice Focus Proximity Gate
-   ├─ Input Gain Trim + Adaptive Breath Cleanup (non-doubled when AI is active)
-   ├─ Smooth Voice (YIN F0 Pitch Stabilizer) + Hysteresis Noise Gate (manual mode)
-   ├─ 8-Band SIMD Parametric EQ (wide::f32x8 pipelined biquads, 0.146 ms latency)
-   ├─ Soft-Knee Compressor + Sub-Harmonic Chest Warmth Exciter (< 185 Hz)
-   ├─ 4 ms Lookahead Brickwall Limiter (-1.0 dBFS ceiling + SIMD safety clamp)
-   │
-   ├──► Live Monitor (cpal output @ 0.35x headroom -> selected Output Device)
-   ├──► System Virtual Mic (cpal output @ 1.0x broadcast level -> BlackHole / PipeWire)
-   ├──► [watch::Sender<MeterSnapshot>] ──► Tokio 30 FPS Emitter ──► Tauri 3.0 UI
-   └──► [rtrb Disk Ring] ──► spawn_blocking ──► 24-bit WAV + optional _raw.wav
-```
+- **Removes Background Noise Without Robot Voice** — Clears away fans, AC hum, keyboard clicks, and room noise while keeping your natural tone (`Balanced 65%` by default).
+- **Stops Blowing Air Immediately** — Blocks breath puffs and wind noise right from the first millisecond.
+- **Never Cuts Off the Start or End of Words** — Keeps soft opening letters (like the *"H"* in *"Hello"*) and quiet word endings clear and natural.
+- **Smooths Out Cold or Hoarse Voices** — Turn up **Smooth Voice (AutoTune)** in **Tune** when your voice feels rough or tired.
+- **Use Different Mic & Headphones** — Pick your microphone on the left dropdown and your headphones/speakers on the right dropdown. Both **Test Mic** and **Playback** play through your chosen headphones.
+- **Use Your Studio Voice in Zoom, Discord & OBS** — Turn on **Virtual Mic** so any call or streaming app on your computer gets your cleaned-up voice live.
+- **Record From Your Phone** — Click **Phone QR**, scan the code with your phone camera, record right from your phone's browser, and send the finished studio-quality audio straight to your computer.
 
 ---
 
-## Setup From Scratch
+## How to Use It in 2 Minutes
 
-### Prerequisites
+1. **Choose Your Devices (Top Right)**
+   - First dropdown: your **Microphone** (input).
+   - Second dropdown: your **Headphones / Speakers** (output).
+2. **Test & Tune Your Voice**
+   - Click **Test Mic**, speak normally for 5 seconds, then click **Stop & Listen**.
+   - Try voice styles like **Clean Studio**, **Deep Voice**, **Podcast Warm**, or **Broadcast**.
+   - Open **Tune** if you want extra warmth, less room mud, or **Smooth Voice** for a smoother pitch.
+   - Click **Use profile** to save it for recording.
+3. **Record Your Voiceover**
+   - Choose **Single** (one quick audio file) or **Project** (a multi-part script or video).
+   - Click **Record** (or press `Space`).
+   - Made a mistake? Pause half a second, press `R` (**Retake**), pause half a second, and say the line again.
+4. **Find Your Saved Files**
+   - Click **Open workspace ↗** in the left sidebar (saved in `Documents/DeepVoiceStudio`).
 
-1. **Rust Toolchain (`1.95+`) & WASM target** (required for Tauri 3.0 Alpha and the Mobile PWA):
+### Quick Shortcuts
+- `Space` — Start or Stop recording
+- `R` — Mark a mistake while recording so you can redo the line
+- `B` — Switch between **Raw Mic** and **Studio Voice** to hear the difference
+
+---
+
+## Optional Extras (Pick Only What You Need)
+
+| Want to do this? | What to install | Command (Mac) |
+|---|---|---|
+| **Use DeepVoice as your mic in Zoom, Discord, or OBS** | BlackHole (free virtual audio cable) | `brew install blackhole-2ch` *(Linux uses PipeWire automatically)* |
+| **Record from your phone via QR code** | Cloudflare Tunnel (`cloudflared`) | `brew install cloudflared` |
+| **Auto-trim pauses & match 130/150 WPM pace** | Local Whisper + FFmpeg | `brew install whisper-cpp ffmpeg` |
+
+---
+
+## Getting Started (Installing From Source)
+
+> If you already have the **DeepVoice Studio** app installed in your **Applications** folder, just double-click it to open!  
+> If you are setting it up from scratch on a new Mac or Linux PC, copy and paste these commands into **Terminal**:
+
+### Step 1: Install the Build Tools (One-Time Setup)
+
+**On macOS:**
+1. Install Apple's command-line tools (click *Install* if a popup appears):
+   ```sh
+   xcode-select --install
+   ```
+2. Install Rust and the app packager:
    ```sh
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
    rustup update stable
    rustup target add wasm32-unknown-unknown
-   ```
-2. **Tauri 3.0 CLI & Trunk** (pure Rust — zero Node.js/npm required to build the app):
-   ```sh
    cargo install tauri-cli --version "^3.0.0-alpha" --locked
    cargo install trunk --locked
    ```
-3. **Platform System Dependencies**:
-   - **macOS**:
-     ```sh
-     xcode-select --install
-     ```
-   - **Linux (Debian/Ubuntu)**:
-     ```sh
-     sudo apt update
-     sudo apt install -y libwebkit2gtk-4.1-dev libasound2-dev libssl-dev libgtk-3-dev pipewire-utils
-     ```
-4. **Optional Companion Tools** (install only what you use):
-   - **Virtual Mic on macOS** (for Discord / Zoom / OBS):
-     ```sh
-     brew install blackhole-2ch
-     ```
-   - **Phone QR Mobile PWA Sharing**:
-     ```sh
-     brew install cloudflared   # macOS (or install cloudflared on Linux)
-     ```
-   - **Offline Auto-Pace & Retake Mastering** (macOS Homebrew paths `/opt/homebrew/bin/whisper-cli`, `/opt/homebrew/bin/ffmpeg`):
-     ```sh
-     brew install whisper-cpp ffmpeg
-     mkdir -p ~/.cache/whisper-cpp
-     curl -L -o ~/.cache/whisper-cpp/ggml-base.en.bin \
-       https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
-     ```
 
-### Clone, Build & Run
+**On Linux (Ubuntu / Debian):**
+```sh
+sudo apt update
+sudo apt install -y libwebkit2gtk-4.1-dev libasound2-dev libssl-dev libgtk-3-dev pipewire-utils
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup update stable
+rustup target add wasm32-unknown-unknown
+cargo install tauri-cli --version "^3.0.0-alpha" --locked
+cargo install trunk --locked
+```
+
+### Step 2: Download & Build DeepVoice Studio
 
 ```sh
 git clone https://github.com/Gaurav-Wankhede/DeepVoice-Studio.git
 cd DeepVoice-Studio
-
-# 1. Build Mobile PWA CSS & WASM bundle (also runs automatically in `cargo tauri dev/build`)
-cd mobile-companion/css-builder && cargo run --release && cd ../ui && trunk build --release
-cd ../..
-
-# 2. Run in development mode
-cargo tauri dev
-
-# 3. Build optimized production app (.app / .dmg on macOS, .AppImage/.deb on Linux)
 cargo tauri build
 ```
 
-On **macOS**, install the built bundle into `/Applications`:
+### Step 3: Install & Open the App
+
+**On macOS:**
 ```sh
 ditto "src-tauri/target/release/bundle/macos/DeepVoice Studio.app" "/Applications/DeepVoice Studio.app"
 open "/Applications/DeepVoice Studio.app"
 ```
 
+**On Linux:**  
+Run the built binary or `.AppImage` inside `src-tauri/target/release/bundle/appimage/`.
+
 ---
 
-## Default Output Structure
+<details>
+<summary><strong>For Developers: Architecture, Output Folders & Tests</strong></summary>
 
-All recordings default to `~/Documents/DeepVoiceStudio` (editable in Settings):
+### Signal Chain
+- **Capture**: `cpal 0.18` -> lock-free `rtrb` ring buffer -> dedicated real-time OS DSP thread.
+- **AI + Cleanup**: `rubato` 48 kHz FFT resampler -> `DeepFilterNet3` (`24 dB` `atten_lim`) + `RNNoise` VAD -> `0 ms` raw airflow onset guard + `30 ms` input lookahead -> `Earphone` + `Voice Focus`.
+- **Tone & Dynamics**: `SmoothVoice` (YIN `F0` pitch stabilizer) -> `HysteresisGate` (manual mode) -> 8-band `wide::f32x8` SIMD Parametric EQ -> `SoftKneeCompressor` -> `SubWarmthExciter` -> `4 ms` `LookaheadLimiter` (`-1.0 dBFS`).
+- **Outputs**: `0.35×` Live Monitor, `1.0×` System Virtual Mic, `24-bit` WAV + optional `_raw.wav` in `~/Documents/DeepVoiceStudio`, plus a Rust/Leptos WASM Mobile Companion PWA (`mobile-companion/`).
 
-```text
-DeepVoiceStudio/
-├── Projects/
-│   └── my-documentary-ep01/
-│       ├── project.json          # Metadata manifest
-│       ├── chunk_001.wav         # 24-bit PCM, native sample rate, processed
-│       ├── chunk_001_raw.wav     # (Optional) Untouched raw mic backup
-│       └── chunk_002.wav
-└── SingleVoiceovers/
-    ├── vo_20261213_162010.wav
-    └── mobile_20261214_163000.wav
-```
-
-## Keyboard Shortcuts
-
-- `Space` — Start / Stop Recording (when not typing in a text field)
-- `R` — Mark Retake while recording
-- `B` — Toggle DSP Bypass (Raw vs. Deep Voice live A/B comparison)
-
-## Verification & Tests
-
+### Run Tests & Checks
 ```sh
-# Rust DSP, audio, mastering, project, and sharing tests
 cargo test --manifest-path src-tauri/Cargo.toml
-
-# Static lint check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
-
-# UI state & parameter propagation test (requires Node.js)
 node --test tests/dashboard.cjs
 ```
+
+</details>
