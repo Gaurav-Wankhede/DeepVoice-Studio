@@ -297,18 +297,39 @@ impl Speech {
                 } else {
                     0.45
                 }
+            } else if air_onset && crossings >= 80 && voice < 0.45 {
+                0.96
             } else if air_onset {
                 0.85
             } else {
                 0.12
             }
             / input.len() as f32;
+        let air_fast_exp = target < self.residual_gain
+            && air_onset
+            && crossings >= 120
+            && (voice < 0.45 || rms > 0.04);
+        let exp_coeff = (4.0 / input.len().max(1) as f32).min(0.05);
         let ramp = (p.ai_mix - self.ai) / input.len() as f32;
         for (wet, &dry) in self.output.iter_mut().zip(&self.dry) {
             self.ai += ramp;
             self.hiss += hiss_step;
-            self.residual_gain += reduction_step;
-            let mix = self.ai + (1.0 - self.ai) * impact.max(if air_onset { p.earphone } else { 0.0 });
+            if air_fast_exp {
+                self.residual_gain += (target - self.residual_gain) * exp_coeff;
+            } else {
+                self.residual_gain += reduction_step;
+            }
+            let mix = self.ai
+                + (1.0 - self.ai)
+                    * impact.max(if air_onset && p.earphone > 0.0 {
+                        if crossings >= 120 {
+                            p.earphone.max(p.breath_suppression)
+                        } else {
+                            p.earphone
+                        }
+                    } else {
+                        0.0
+                    });
             let sample = if wet.is_finite() { *wet } else { dry };
             let x = (dry + mix * (sample - dry))
                 * self.residual_gain
@@ -684,6 +705,47 @@ pub(crate) mod tests {
             println!("{id:?} {} dB", 10. * (after / before).log10());
             assert!(after < before * 0.15, "{id:?} insufficient attenuation");
         }
+    }
+
+    #[test]
+    fn all_profiles_preserve_crystal_clear_voice() {
+        let mut failures = Vec::new();
+        for id in profiles() {
+            let p = DspParams::from_preset(id);
+            let (raw, processed) = process_fixture(48_000, p);
+            let block = 480;
+            let mut worst_drop_db = 0.0_f32;
+            let mut worst_frame = 0_usize;
+            let mut raw_active_sq = 0.0_f32;
+            let mut proc_active_sq = 0.0_f32;
+            for (idx, (rb, pb)) in raw.chunks_exact(block).zip(processed.chunks_exact(block)).enumerate() {
+                let r = rms(rb);
+                if r < 0.03 {
+                    continue;
+                }
+                let o = rms(pb);
+                raw_active_sq += r * r;
+                proc_active_sq += o * o;
+                let d = 20.0 * (r / o.max(1e-9)).log10();
+                if d > worst_drop_db {
+                    worst_drop_db = d;
+                    worst_frame = idx;
+                }
+            }
+            let mean_ratio = (proc_active_sq / raw_active_sq.max(1e-12)).sqrt();
+            println!("{id:?}: mean_ratio={mean_ratio:.3}, worst_drop_db={worst_drop_db:.1} dB (frame={worst_frame})");
+            let max_worst = if p.ai_mix > 0.0 { 12.0 } else { 14.5 };
+            if mean_ratio < 0.75 || worst_drop_db >= max_worst {
+                failures.push(format!(
+                    "{id:?}: mean_ratio={mean_ratio:.3} (min 0.75), worst_drop_db={worst_drop_db:.1} dB (< {max_worst})"
+                ));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "Profiles suppressed active human voice:\n{}",
+            failures.join("\n")
+        );
     }
 
     #[test]

@@ -95,7 +95,12 @@ impl HysteresisGate {
 
             if self.env >= self.open_thresh_lin * scale {
                 self.is_open = true;
-                self.hold_counter = self.hold_samples;
+                // Keep real speech open longer across natural pauses, close promptly on unvoiced noise.
+                self.hold_counter = if self.speech_confidence >= 0.55 {
+                    self.hold_samples.saturating_mul(2)
+                } else {
+                    self.hold_samples
+                };
             } else if self.env < self.close_thresh_lin * scale {
                 if self.hold_counter > 0 {
                     self.hold_counter -= 1;

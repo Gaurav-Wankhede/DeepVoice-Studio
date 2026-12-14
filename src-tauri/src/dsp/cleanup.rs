@@ -168,9 +168,15 @@ impl Cleanup {
             let speed = if estimate < *floor { 0.18 } else { 0.025 };
             *floor += speed * (estimate - *floor);
             let mask = (1.5 * *floor / (p + 1e-12)).min(1.0);
-            // Breath cleanup is intentionally stronger than ambience cleanup.
             let breath_gain = (1.0 - breath * confidence).powi(2);
-            self.target[i] = (1.0 - noise * mask) * breath_gain;
+            // Release band attenuation cleanly only on genuine periodic voiced speech, never on aperiodic air blasts.
+            let voice_open =
+                if !airflow && periodicity >= 0.45 && self.voiced_trail > 0 && self.voice_prob >= 0.58 {
+                    1.0
+                } else {
+                    (1.0 - noise * mask) * breath_gain
+                };
+            self.target[i] = voice_open;
         }
     }
 }

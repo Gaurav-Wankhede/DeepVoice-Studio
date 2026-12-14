@@ -81,10 +81,13 @@ impl AirGuard {
             self.voiced_trail = self.voiced_trail.saturating_sub(1);
         }
 
-        // Detect postfix blown-air exhales right after words (> 20 ms unvoiced turbulence),
-        // letting sharp 10 ms final consonants ('t'/'k'/'p') pass cleanly.
-        let unvoiced_postfix_puff = self.voiced_trail > 0 && voice < 0.46;
-        if !unvoiced_postfix_puff && rms > previous_rms.max(0.002) * 1.45 && sub_sq <= tot_sq * 0.72
+        // Detect postfix blown-air exhales right after words (> 20 ms clear non-speech turbulence),
+        // letting spoken words and crisp consonants pass completely untouched.
+        let unvoiced_postfix_puff = self.voiced_trail > 0 && voice < 0.22;
+        if !(self.voiced_trail > 0 && voice < 0.46)
+            && crossings < 45
+            && rms > previous_rms.max(0.002) * 1.45
+            && sub_sq <= tot_sq * 0.72
         {
             self.onset_guard = 4;
             self.aperiodic_frames = 0;
@@ -111,23 +114,22 @@ impl AirGuard {
         }
 
         let postfix_turbulent = unvoiced_postfix_puff
-            && rms > 0.0025
-            && ((voice < 0.32 && (low_sq > tot_sq * 0.18 || crossings >= 20))
-                || (crossings >= 24 && periodicity < 0.55));
+            && rms > 0.003
+            && periodicity < 0.45
+            && (low_sq > tot_sq * 0.18 || crossings >= 20);
         let sustained_breath =
             pitch_settled && voice < 0.25 && periodicity < 0.42 && crossings >= 24 && rms > 0.0035;
         if voice >= 0.50 {
             self.postfix_frames = 0;
         } else if postfix_turbulent || sustained_breath {
             self.postfix_frames = self.postfix_frames.saturating_add(1).min(12);
-            // Keep postfix exhale latched as long as unvoiced blowing continues.
             self.voiced_trail = self.voiced_trail.max(10);
         } else {
             self.postfix_frames = self.postfix_frames.saturating_sub(1);
         }
 
         let breath_ready = (unvoiced_postfix_puff && self.postfix_frames >= 2)
-            || (!unvoiced_postfix_puff && self.postfix_frames >= 2);
+            || (!unvoiced_postfix_puff && self.postfix_frames >= 3);
         let instant_air = tot_sq > 1e-6 * dry.len() as f32
             && ((sub_sq > tot_sq * 0.72 && periodicity < 0.48)
                 || breath_ready
