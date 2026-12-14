@@ -37,7 +37,7 @@ impl Default for Focus {
         Self {
             estimate: 0.018,
             envelope: 0.,
-            hold: 0,
+            hold: 24,
             gain: 1.,
         }
     }

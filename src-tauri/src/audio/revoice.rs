@@ -663,4 +663,54 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn test_preview_retains_starting_word_at_cold_start_0ms() {
+        let rate = 48_000_u32;
+        let fixture = crate::dsp::speech::tests::real_speech_fixture_pub();
+        let speech = crate::dsp::speech::tests::resample_fixture_pub(
+            &fixture,
+            fixture.len() * rate as usize / 8_000,
+        );
+        // Start immediately on an active spoken word at sample 0 (cold start).
+        let start_idx = speech
+            .as_chunks::<480>()
+            .0
+            .iter()
+            .position(|c| (c.iter().map(|x| x * x).sum::<f32>() / 480.0).sqrt() >= 0.05)
+            .unwrap()
+            * 480;
+        let clip: Vec<f32> = speech[start_idx..].iter().copied().take(48_000).collect();
+
+        let decode = |params: DspParams| {
+            let wav = test_preview(&clip, rate, params).unwrap();
+            hound::WavReader::new(Cursor::new(wav))
+                .unwrap()
+                .samples::<i16>()
+                .map(|x| x.unwrap() as f32 / 32_768.0)
+                .collect::<Vec<_>>()
+        };
+        let bypass = decode(DspParams {
+            bypass: true,
+            ..DspParams::from_preset(PresetId::CleanStudio)
+        });
+        let mut p = DspParams::from_preset(PresetId::CleanStudio);
+        p.close_rms = 0.12;
+        let processed = decode(p);
+
+        let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+        let n50 = 48_000 * 50 / 1000;
+        let n100 = 48_000 * 100 / 1000;
+        let drop_50ms_db = 20.0 * (rms(&bypass[..n50]) / rms(&processed[..n50]).max(1e-9)).log10();
+        let drop_100ms_db = 20.0 * (rms(&bypass[..n100]) / rms(&processed[..n100]).max(1e-9)).log10();
+        println!("cold-start Test Mic drop: 0..50ms={drop_50ms_db:.1} dB, 0..100ms={drop_100ms_db:.1} dB");
+        assert!(
+            drop_50ms_db < 8.0,
+            "cold-start 0..50ms starting word suppressed by {drop_50ms_db:.1} dB"
+        );
+        assert!(
+            drop_100ms_db < 6.0,
+            "cold-start 0..100ms starting word suppressed by {drop_100ms_db:.1} dB"
+        );
+    }
 }

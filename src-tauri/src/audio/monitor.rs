@@ -210,6 +210,7 @@ struct WavCursor {
     step: f64,
     pos: f64,
     loop_audio: bool,
+    preroll: usize,
 }
 
 impl WavCursor {
@@ -227,15 +228,27 @@ impl WavCursor {
         } else {
             start_idx.min(len) as f64
         };
+        // Give CoreAudio / hardware DAC ~150 ms to wake up on cold stream start
+        // so opening words are never clipped on initial Test Mic / Preview play.
+        let preroll = if start_sec <= 0.01 {
+            (output_rate as usize * 150) / 1000
+        } else {
+            0
+        };
         Self {
             samples,
             step: f64::from(input_rate) / f64::from(output_rate.max(1)),
             pos,
             loop_audio,
+            preroll,
         }
     }
 
     fn next(&mut self) -> f32 {
+        if self.preroll > 0 {
+            self.preroll -= 1;
+            return 0.0;
+        }
         let len = self.samples.len();
         if len == 0 {
             return 0.0;
@@ -305,11 +318,18 @@ mod wav_tests {
         assert_eq!(rate, 48_000);
         assert_eq!(samples.len(), 2);
         let mut looping = WavCursor::new(samples.clone(), 48_000, 48_000, true, 0.0);
+        // Drain 150 ms cold-start DAC preroll
+        for _ in 0..(48_000 * 150 / 1000) {
+            assert_eq!(looping.next(), 0.0);
+        }
         assert!((looping.next() - 0.5).abs() < 1e-3);
         assert!((looping.next() + 0.5).abs() < 1e-3);
         assert!((looping.next() - 0.5).abs() < 1e-3);
 
         let mut oneshot = WavCursor::new(samples, 48_000, 48_000, false, 0.0);
+        for _ in 0..(48_000 * 150 / 1000) {
+            assert_eq!(oneshot.next(), 0.0);
+        }
         let _ = oneshot.next();
         let _ = oneshot.next();
         assert_eq!(oneshot.next(), 0.0);

@@ -20,7 +20,7 @@ impl Earphone {
             rumble: 0.,
             rumble_coeff: pole(80.),
             reference: 0.008,
-            hold: 0,
+            hold: 20,
             gain: 1.,
             wind: 0.,
             rush: 0,

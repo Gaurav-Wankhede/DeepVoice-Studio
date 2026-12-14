@@ -116,7 +116,7 @@ impl Speech {
             previous_rms: 0.0,
             steady_frames: 0,
             impact_hold: 0,
-            speech_hold: 0,
+            speech_hold: 24,
             residual_gain: 1.0,
             low: 0.0,
             split: 1.0 - (-std::f32::consts::TAU * 4500.0 / fs).exp(),
@@ -374,7 +374,7 @@ fn resample(input: &[f32], output: &mut [f32]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::dsp::chain::PresetId;
 
@@ -454,6 +454,14 @@ mod tests {
                 a + (b - a) * fraction
             })
             .collect()
+    }
+
+    pub(crate) fn real_speech_fixture_pub() -> Vec<f32> {
+        real_speech_fixture()
+    }
+
+    pub(crate) fn resample_fixture_pub(input: &[f32], output_len: usize) -> Vec<f32> {
+        resample_fixture(input, output_len)
     }
 
     fn ai_only_params() -> DspParams {
