@@ -61,19 +61,8 @@
     </aside>
     <section class="deck-area">
       <div class="profile-bar">
-        <label title="Affects live monitoring and new takes. When a take is open, changing this opens its reprocessed preview.">Voice profile <select id="presetSelect" class="select-input">
-              <option value="flat">No Preset (Flat)</option>
-              <option value="deep_voice">Deep Voice</option>
-              <option value="broadcast_high">Broadcast (High Pitch)</option>
-              <option value="broadcast_low">Broadcast (Low Pitch)</option>
-              <option value="clarity_high">Clarity (High Pitch)</option>
-              <option value="clarity_low">Clarity (Low Pitch)</option>
-              <option value="clean_studio" selected>Balanced</option>
-              <option value="less_nasal">Less Nasal</option>
-              <option value="walkie_talkie">Walkie Talkie</option>
-              <option id="customOption" value="custom" disabled>Custom</option>
-            </select></label>
-        <label>AI cancellation<select id="slAi"><option value="0">Off</option><option value="45">Light (45%)</option><option value="65" selected>Balanced (65%)</option><option value="85">Strong (85%)</option><option value="100">Maximum</option></select></label>
+        <label title="Affects live monitoring and new takes. When a take is open, changing this opens its reprocessed preview.">Voice profile <select id="presetSelect" class="select-input"></select></label>
+        <label>AI cancellation<select id="slAi"></select></label>
         <label>Pace
           <select id="channel">
             <option value="clarity">150 WPM</option>
@@ -84,64 +73,7 @@
         <button id="tuneToggleBtn" aria-expanded="false">Tune ▾</button>
       </div>
       <div class="tune-drawer hidden" id="tuneDrawer">
-        <div class="slider-grid">
-            <label class="slider-item">
-              <span>Input Gain <b id="valGain">+2.0 dB</b></span>
-              <input type="range" id="slGain" min="-6" max="12" step="0.5" value="2.0" />
-            </label>
-            <label class="slider-item">
-              <span>Chest 115 Hz <b id="valWarmth">+4.2 dB</b></span>
-              <input type="range" id="slWarmth" min="-3" max="9" step="0.1" value="4.2" />
-            </label>
-            <label class="slider-item">
-              <span>Mud Cut 320 Hz <b id="valMud">-3.5 dB</b></span>
-              <input type="range" id="slMud" min="-9" max="3" step="0.1" value="-3.5" />
-            </label>
-            <label class="slider-item">
-              <span>Presence 3.5 kHz <b id="valPresence">+2.5 dB</b></span>
-              <input type="range" id="slPresence" min="-3" max="7" step="0.1" value="2.5" />
-            </label>
-            <label class="slider-item">
-              <span title="Higher values suppress speech farther below your normal level. Use Test Mic to calibrate.">Voice Focus <b id="valFocus">78%</b></span>
-              <input type="range" id="slFocus" min="0" max="100" value="78" />
-            </label>
-            <label class="slider-item">
-              <span>Earphone cleanup <b id="valEar">100%</b></span>
-              <input type="range" id="slEar" min="0" max="100" value="100" />
-            </label>
-            <label class="slider-item">
-              <span>Impact Reduction <b id="valImpact">85%</b></span>
-              <input type="range" id="slImpact" min="0" max="100" value="85" />
-            </label>
-            <label class="slider-item">
-              <span>De-esser <b id="valEss">35%</b></span>
-              <input type="range" id="slEss" min="0" max="100" value="35" />
-            </label>
-            <label class="slider-item">
-              <span>Noise Reduction <b id="valNoise">90%</b></span>
-              <input type="range" id="slNoise" min="0" max="100" value="90" />
-            </label>
-            <label class="slider-item">
-              <span>Breath Suppression <b id="valBreath">90%</b></span>
-              <input type="range" id="slBreath" min="0" max="100" value="90" />
-            </label>
-            <label class="slider-item">
-              <span>Noise Gate <b id="valGate">-36 dB</b></span>
-              <input type="range" id="slGate" min="-60" max="-18" step="1" value="-36" />
-            </label>
-            <label class="slider-item">
-              <span>Comp Thresh <b id="valComp">-18 dB</b></span>
-              <input type="range" id="slComp" min="-36" max="-6" step="1" value="-18" />
-            </label>
-            <label class="slider-item">
-              <span>Sub Warmth <b id="valSub">4%</b></span>
-              <input type="range" id="slSub" min="0" max="20" step="1" value="4" />
-            </label>
-            <label class="slider-item">
-              <span title="Subtle pitch smoothing for cold or raspy voices without robotic artifacts.">Smooth Voice (AutoTune) <b id="valSmooth">0%</b></span>
-              <input type="range" id="slSmooth" min="0" max="100" step="5" value="0" />
-            </label>
-          </div>
+        <div class="slider-grid" id="tuneGrid"></div>
         
         <div class="row stats" id="focusHint">Voice Focus adapts automatically. Test Mic learns your speaking level.</div>
         <div class="row settings-row">
@@ -228,6 +160,7 @@
     <p class="share-security">Cloudflare relays this temporary link. Anyone with the QR can open the app; voice access still requires pairing. Keep the QR private and stop sharing when finished. Up to 16 devices can pair.</p>
     <p role="status" id="shareMessage"></p>
   </dialog>
+  <script src="sdui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -56,7 +56,7 @@ impl Earphone {
         }
         let relative = level.max(lookahead_level) / self.reference.max(0.001);
         if relative > 0.24 {
-            self.hold = 20;
+            self.hold = 26;
         } else {
             self.hold = self.hold.saturating_sub(1);
         }

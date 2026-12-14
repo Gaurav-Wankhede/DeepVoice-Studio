@@ -1,4 +1,5 @@
 pub mod biquad;
+mod air_guard;
 pub mod chain;
 mod cleanup;
 pub mod compressor;
@@ -10,6 +11,7 @@ pub(crate) mod focus;
 pub mod gate;
 pub mod leveler;
 pub mod limiter;
+mod pitch;
 pub(crate) mod resample;
 pub mod smooth_voice;
 pub(crate) mod speech;

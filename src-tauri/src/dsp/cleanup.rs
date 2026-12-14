@@ -17,18 +17,12 @@ pub(super) struct Cleanup {
     reduce: f32,
     airflow_reduce: f32,
     airflow_active: bool,
-    analysis_history: Vec<f32>,
-    analysis_cursor: usize,
-    analysis_filled: usize,
-    analysis_rate: f32,
-    decimation_phase: usize,
+    pitch: super::pitch::PitchRing,
 }
 
 impl Cleanup {
     pub fn new(rate: f32) -> Self {
         let pole = |hz: f32| 1.0 - (-std::f32::consts::TAU * hz / rate).exp();
-        let analysis_rate = rate / 4.0;
-        let history_len = (analysis_rate * 0.03).round().max(1.0) as usize;
         Self {
             filters: [0.0; 2],
             // Boundaries follow wind-noise energy (typically below ~1.2 kHz)
@@ -49,11 +43,7 @@ impl Cleanup {
             reduce: pole(12.0),
             airflow_reduce: pole(180.0),
             airflow_active: false,
-            analysis_history: vec![0.0; history_len],
-            analysis_cursor: 0,
-            analysis_filled: 0,
-            analysis_rate,
-            decimation_phase: 0,
+            pitch: super::pitch::PitchRing::new(rate),
         }
     }
 
@@ -67,13 +57,7 @@ impl Cleanup {
                 *lp += a * (*x - *lp);
             }
             let [low, mid] = self.filters;
-            self.decimation_phase += 1;
-            if self.decimation_phase == 4 {
-                self.analysis_history[self.analysis_cursor] = mid;
-                self.analysis_cursor = (self.analysis_cursor + 1) % self.analysis_history.len();
-                self.analysis_filled = (self.analysis_filled + 1).min(self.analysis_history.len());
-                self.decimation_phase = 0;
-            }
+            self.pitch.push_sample(mid);
             let bands = [low, mid - low, *x - mid];
             let mut out = *x;
             for (i, band) in bands.into_iter().enumerate() {
@@ -110,7 +94,7 @@ impl Cleanup {
         let high = power[2] / (total + 1e-12);
         let crossing_rate = self.crossings as f32 / self.frame as f32;
         let low_to_mid_db = 10.0 * ((power[0] + 1e-12) / (power[1] + power[2] + 1e-12)).log10();
-        let periodicity = self.pitch_periodicity();
+        let periodicity = self.pitch.periodicity();
         // Airflow tends to put disproportionate energy below 200 Hz without
         // stable pitch. This avoids the old unconditional bass cut on voiced
         // notes while retaining the fast transient/noise checks as fallbacks.
@@ -153,56 +137,6 @@ impl Cleanup {
             let breath_gain = (1.0 - breath * confidence).powi(2);
             self.target[i] = (1.0 - noise * mask) * breath_gain;
         }
-    }
-
-    fn pitch_periodicity(&self) -> f32 {
-        let len = self.analysis_history.len();
-        if self.analysis_filled < len || len < 8 {
-            // Unknown periodicity is not evidence of wind; avoid attenuating
-            // the onset of a low-pitched word before the analysis window fills.
-            return 1.0;
-        }
-        let mean = self.analysis_history.iter().sum::<f32>() / len as f32;
-        let min_lag = (self.analysis_rate / 300.0).floor().max(1.0) as usize;
-        let max_lag = (self.analysis_rate / 70.0).ceil() as usize;
-        let mut best = 0.0_f32;
-        let mut best_lag = min_lag;
-        for lag in min_lag..=max_lag.min(len.saturating_sub(2)) {
-            let normalized = self.normalized_correlation(lag, mean);
-            if normalized > best {
-                best = normalized;
-                best_lag = lag;
-            }
-        }
-        // Low-pass turbulence can have high autocorrelation without a pitch.
-        // Require a local periodic peak to stand out from both sides of its
-        // candidate period; a monotonic correlation tail is not voiced pitch.
-        let offset = (best_lag / 8).max(2);
-        if best_lag <= min_lag + offset || best_lag + offset > max_lag {
-            return 0.0;
-        }
-        let neighbors = (self.normalized_correlation(best_lag - offset, mean)
-            + self.normalized_correlation(best_lag + offset, mean))
-            * 0.5;
-        let prominence = best - neighbors;
-        if best > 0.45 && prominence > 0.08 {
-            best.clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    }
-
-    fn normalized_correlation(&self, lag: usize, mean: f32) -> f32 {
-        let len = self.analysis_history.len();
-        let (mut cross, mut left, mut right) = (0.0, 0.0, 0.0);
-        for i in lag..len {
-            let a = self.analysis_history[(self.analysis_cursor + i) % len] - mean;
-            let b = self.analysis_history[(self.analysis_cursor + i - lag) % len] - mean;
-            cross += a * b;
-            left += a * a;
-            right += b * b;
-        }
-        cross / (left * right).sqrt().max(1e-12)
     }
 }
 

@@ -78,7 +78,7 @@ impl Focus {
         let threshold = reference * (0.06 + 0.16 * strength);
         let ratio = self.envelope / threshold.max(1e-6);
         if ratio >= 1.0 {
-            self.hold = 24;
+            self.hold = 28;
         } else {
             self.hold = self.hold.saturating_sub(1);
         }

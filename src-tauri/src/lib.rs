@@ -3,6 +3,7 @@ pub mod audio;
 pub mod dsp;
 mod mastering;
 pub mod project;
+pub mod sdui;
 mod sharing;
 
 use std::path::PathBuf;
@@ -249,6 +250,20 @@ async fn apply_preset(
         .update_dsp_params(params)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_studio_schema() -> sdui::schema::StudioSchema {
+    sdui::schema::build_studio_schema()
+}
+
+#[tauri::command]
+async fn dispatch_sdui_action(
+    cmd: String,
+    args: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<DspParams, String> {
+    sdui::dispatch::dispatch(&cmd, args, &state.studio).await
 }
 
 #[tauri::command]
@@ -573,6 +588,8 @@ pub fn run() {
             select_input_device,
             apply_preset,
             update_dsp_params,
+            get_studio_schema,
+            dispatch_sdui_action,
             create_project,
             pick_folder,
             delete_chunk,

@@ -1,0 +1,115 @@
+use std::f32::consts::TAU;
+
+use super::pitch::PitchRing;
+
+/// Zero-copy close-mic airflow, wind turbulence, and distant steady tonal detector.
+/// Borrows `&[f32]` raw pre-filter frames so `<200 Hz` wind & aperiodic breath blasts
+/// are caught at 0 ms before downstream HPF/AI stages reshape the spectrum.
+pub(super) struct AirGuard {
+    sub_pole: f32,
+    low_pole: f32,
+    pitch: PitchRing,
+    aperiodic_frames: u8,
+    air_hold: u8,
+    steady_tonal_frames: u8,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct AirFrameContext {
+    pub rms: f32,
+    pub previous_rms: f32,
+    pub steady: bool,
+    pub crossings: usize,
+    pub voice: f32,
+    pub focus_ref: f32,
+    pub tonal_strength: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct AirDecision {
+    pub air_onset: bool,
+    pub tonal_duck: f32,
+}
+
+impl AirGuard {
+    pub fn new(sample_rate: f32, block_len: usize) -> Self {
+        let block_f = block_len.max(1) as f32 * 100.0;
+        Self {
+            sub_pole: 1.0 - (-TAU * 180.0 / block_f).exp(),
+            low_pole: 1.0 - (-TAU * 1000.0 / block_f).exp(),
+            pitch: PitchRing::new(sample_rate),
+            aperiodic_frames: 0,
+            air_hold: 0,
+            steady_tonal_frames: 0,
+        }
+    }
+
+    pub fn analyze(&mut self, dry: &[f32], ctx: AirFrameContext) -> AirDecision {
+        let AirFrameContext {
+            rms,
+            previous_rms,
+            steady,
+            crossings,
+            voice,
+            focus_ref,
+            tonal_strength,
+        } = ctx;
+        let mut sub_lp = 0.0_f32;
+        let mut low_lp = 0.0_f32;
+        let mut sub_sq = 0.0_f32;
+        let mut low_sq = 0.0_f32;
+        let mut tot_sq = 0.0_f32;
+
+        for &s in dry {
+            sub_lp += self.sub_pole * (s - sub_lp);
+            low_lp += self.low_pole * (s - low_lp);
+            sub_sq += sub_lp * sub_lp;
+            low_sq += low_lp * low_lp;
+            tot_sq += s * s;
+            self.pitch.push_sample(low_lp);
+        }
+
+        let periodicity = if rms > 0.006 && low_sq > tot_sq * 0.35 {
+            self.pitch.periodicity()
+        } else {
+            1.0
+        };
+        let aperiodic_low = rms > 0.008 && low_sq > tot_sq * 0.40 && periodicity < 0.42;
+        if periodicity >= 0.48 {
+            self.aperiodic_frames = 0;
+            self.air_hold = 0;
+        } else if aperiodic_low {
+            self.aperiodic_frames = self.aperiodic_frames.saturating_add(1).min(12);
+        } else {
+            self.aperiodic_frames = self.aperiodic_frames.saturating_sub(1);
+        }
+
+        let instant_air = tot_sq > 1e-6 * dry.len() as f32
+            && ((sub_sq > tot_sq * 0.50 && periodicity < 0.48)
+                || (rms > 0.015 && low_sq > tot_sq * 0.52 && periodicity < 0.38 && crossings >= 12)
+                || (low_sq > tot_sq * 0.60 && voice < 0.50 && crossings >= 20)
+                || (low_sq > tot_sq * 0.15 && crossings >= 80));
+        if instant_air || self.aperiodic_frames >= 2 {
+            self.air_hold = 5;
+        } else {
+            self.air_hold = self.air_hold.saturating_sub(1);
+        }
+
+        let distant_tonal =
+            steady && crossings >= 2 && crossings * 3 <= dry.len() && rms < focus_ref * 0.45 && rms > 0.002;
+        self.steady_tonal_frames = if rms > previous_rms * 2.0 {
+            0
+        } else if distant_tonal {
+            self.steady_tonal_frames.saturating_add(1).min(45)
+        } else {
+            self.steady_tonal_frames.saturating_sub(3)
+        };
+        let tonal_duck =
+            ((self.steady_tonal_frames as f32 - 20.0) / 15.0).clamp(0.0, 0.88) * tonal_strength;
+
+        AirDecision {
+            air_onset: self.air_hold > 0,
+            tonal_duck,
+        }
+    }
+}

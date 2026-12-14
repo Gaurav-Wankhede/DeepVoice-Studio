@@ -40,10 +40,6 @@ const els = {
   undoMark: document.getElementById("undoMark"),
   markCount: document.getElementById("markCount"),
   focusHint: document.getElementById("focusHint"),
-  slFocus: document.getElementById("slFocus"),
-  valFocus: document.getElementById("valFocus"),
-  slEar: document.getElementById("slEar"),
-  valEar: document.getElementById("valEar"),
   chainDialog: document.getElementById("chainDialog"),
   chainClose: document.getElementById("chainClose"),
   chainSource: document.getElementById("chainSource"),
@@ -97,17 +93,13 @@ const els = {
   chunksHeader: document.getElementById("chunksHeader"),
   openProjectFolderBtn: document.getElementById("openProjectFolderBtn"),
   chunksList: document.getElementById("chunksList"),
-  customOption: document.getElementById("customOption"),
   outputLevel: document.getElementById("outputLevel"),
   testBtn: document.getElementById("testBtn"),
   endTest: document.getElementById("endTest"),
   testStatus: document.getElementById("testStatus"),
   slAi: document.getElementById("slAi"),
   chainAi: document.getElementById("chainAi"),
-  slImpact: document.getElementById("slImpact"),
-  valImpact: document.getElementById("valImpact"),
-  slEss: document.getElementById("slEss"),
-  valEss: document.getElementById("valEss"),
+  tuneGrid: document.getElementById("tuneGrid"),
   monitorBtn: document.getElementById("monitorBtn"),
   monitorRoute: document.getElementById("monitorRoute"),
   virtualMicBtn: document.getElementById("virtualMicBtn"),
@@ -117,26 +109,6 @@ const els = {
   compareBtn: document.getElementById("compareBtn"),
   closePlayer: document.getElementById("closePlayer"),
   previewAudio: document.getElementById("previewAudio"),
-  slGain: document.getElementById("slGain"),
-  slWarmth: document.getElementById("slWarmth"),
-  slMud: document.getElementById("slMud"),
-  slPresence: document.getElementById("slPresence"),
-  slNoise: document.getElementById("slNoise"),
-  slBreath: document.getElementById("slBreath"),
-  slGate: document.getElementById("slGate"),
-  slComp: document.getElementById("slComp"),
-  slSub: document.getElementById("slSub"),
-  slSmooth: document.getElementById("slSmooth"),
-  valGain: document.getElementById("valGain"),
-  valWarmth: document.getElementById("valWarmth"),
-  valMud: document.getElementById("valMud"),
-  valPresence: document.getElementById("valPresence"),
-  valNoise: document.getElementById("valNoise"),
-  valBreath: document.getElementById("valBreath"),
-  valGate: document.getElementById("valGate"),
-  valComp: document.getElementById("valComp"),
-  valSub: document.getElementById("valSub"),
-  valSmooth: document.getElementById("valSmooth"),
 };
 
 async function refreshShareStatus() {
@@ -184,42 +156,12 @@ function syncSlidersFromParams(p) {
   els.presetSelect.value = p.preset_id;
   els.bypassBtn.textContent = p.bypass ? "DSP: BYPASS" : "DSP: ON";
   els.bypassBtn.classList.toggle("bypassed", p.bypass);
-
-  els.slGain.value = p.input_gain_db;
-  els.slWarmth.value = p.warmth_115hz_db;
-  els.slMud.value = p.mud_cut_320hz_db;
-  els.slPresence.value = p.presence_3500hz_db;
-  els.slFocus.value = Math.round((p.voice_focus ?? 0.78) * 100);
-  els.valFocus.textContent = els.slFocus.value + "%";
-  els.focusHint.textContent = p.close_rms>0
-    ? "Voice Focus calibrated · " + Math.round(20*Math.log10(p.close_rms)) + " dBFS. Lower Focus if words fade."
+  els.focusHint.textContent = p.close_rms > 0
+    ? "Voice Focus calibrated · " + Math.round(20 * Math.log10(p.close_rms)) + " dBFS. Lower Focus if words fade."
     : "Voice Focus adapts automatically. Test Mic learns your speaking level.";
-  els.slEar.value = Math.round(p.earphone * 100);
-  els.valEar.textContent = els.slEar.value + "%";
   els.slAi.value = Math.round(p.ai_mix * 100);
-  els.slNoise.disabled = els.slGate.disabled = p.ai_mix > 0;
   els.slAi.disabled = !!p.bypass;
-  els.slImpact.value = Math.round(p.impact_reduction * 100);
-  els.valImpact.textContent = els.slImpact.value + "%";
-  els.slEss.value = Math.round(p.de_esser * 100);
-  els.valEss.textContent = els.slEss.value + "%";
-  els.slNoise.value = Math.round(p.noise_reduction * 100);
-  els.valNoise.textContent = els.slNoise.value + "%";
-  els.slBreath.value = Math.round(p.breath_suppression * 100);
-  els.valBreath.textContent = els.slBreath.value + "%";
-  els.slGate.value = p.gate_open_db;
-  els.slComp.value = p.comp_threshold_db;
-  els.slSub.value = Math.round(p.sub_warmth_mix * 100);
-  els.slSmooth.value = Math.round((p.smooth_voice ?? 0) * 100);
-
-  els.valGain.textContent = `${p.input_gain_db >= 0 ? "+" : ""}${p.input_gain_db.toFixed(1)} dB`;
-  els.valWarmth.textContent = `${p.warmth_115hz_db >= 0 ? "+" : ""}${p.warmth_115hz_db.toFixed(1)} dB`;
-  els.valMud.textContent = `${p.mud_cut_320hz_db >= 0 ? "+" : ""}${p.mud_cut_320hz_db.toFixed(1)} dB`;
-  els.valPresence.textContent = `${p.presence_3500hz_db >= 0 ? "+" : ""}${p.presence_3500hz_db.toFixed(1)} dB`;
-  els.valGate.textContent = `${p.gate_open_db.toFixed(0)} dB`;
-  els.valComp.textContent = `${p.comp_threshold_db.toFixed(0)} dB`;
-  els.valSub.textContent = `${Math.round(p.sub_warmth_mix * 100)}%`;
-  els.valSmooth.textContent = `${Math.round((p.smooth_voice ?? 0) * 100)}%`;
+  window.DeepVoiceSDUI.paintParams(p);
 }
 
 function renderAll() {
@@ -367,8 +309,9 @@ const customKey = "deepvoice.custom.v1";
 
 function rememberProfile(params) {
   if (params.preset_id === "custom") {
-    customProfile = {...params, bypass:false};
-    els.customOption.disabled = false;
+    customProfile = { ...params, bypass: false };
+    const opt = document.getElementById("customOption");
+    if (opt) opt.disabled = false;
   }
   try {
     if (params.preset_id === "custom") window.localStorage?.setItem(customKey,JSON.stringify(customProfile));
@@ -849,29 +792,6 @@ function editDsp(send) {
   return dspQueue;
 }
 
-function pushCustomDspParams() {
-  if (!state.dspParams) return;
-  const updated = {
-    preset_id: "custom",
-    input_gain_db: parseFloat(els.slGain.value),
-    warmth_115hz_db: parseFloat(els.slWarmth.value),
-    mud_cut_320hz_db: parseFloat(els.slMud.value),
-    presence_3500hz_db: parseFloat(els.slPresence.value),
-    voice_focus: Number(els.slFocus.value) / 100,
-    earphone: Number(els.slEar.value) / 100,
-
-    impact_reduction: Number(els.slImpact.value) / 100,
-    de_esser: Number(els.slEss.value) / 100,
-    noise_reduction: Number(els.slNoise.value) / 100,
-    breath_suppression: Number(els.slBreath.value) / 100,
-    gate_open_db: parseFloat(els.slGate.value),
-    comp_threshold_db: parseFloat(els.slComp.value),
-    sub_warmth_mix: parseFloat(els.slSub.value) / 100.0,
-    smooth_voice: parseFloat(els.slSmooth.value) / 100.0,
-  };
-  return editDsp(p => invoke("update_dsp_params", { params: { ...p, ...updated } }));
-}
-
 function escapeHtml(str) {
   return String(str)
     .replaceAll("&", "&amp;")
@@ -881,6 +801,14 @@ function escapeHtml(str) {
 }
 
 async function init() {
+  await window.DeepVoiceSDUI.init(invoke, {
+    presetSelect: els.presetSelect,
+    aiSelect: els.slAi,
+    tuneGrid: els.tuneGrid,
+    onFieldChange: (field, value) =>
+      editDsp(() => invoke("dispatch_sdui_action", { cmd: "set_dsp_field", args: { field, value } })),
+  });
+  els.chainAi.innerHTML = els.slAi.innerHTML;
   // Load workspace state
   const ws = await invoke("get_workspace_state");
   state.workspaceRoot = ws.workspace_root;
@@ -905,7 +833,7 @@ async function init() {
   else state.mode="single";
   if (!state.isRecording && state.dspParams) {
     let last = "clean_studio";
-    let ai = 0.65;
+    let ai = 0.8;
     let pace;
     try {
       const storage = window.localStorage;
@@ -914,17 +842,17 @@ async function init() {
       if (saved?.preset_id === "custom" || saved?.preset_id === "my_voice") {
         customProfile = {voice_focus:0.78,...saved,preset_id:"custom",bypass:false};
         if (!custom) {
-          // Preserve legacy tone and upgrade the cleanup controls once.
           Object.assign(customProfile,{earphone:1,ai_mix:0.97,noise_reduction:0.90,
             breath_suppression:0.90,impact_reduction:0.85,gate_enabled:true});
         }
-        els.customOption.disabled=false;
+        const opt = document.getElementById("customOption");
+        if (opt) opt.disabled = false;
       }
       last = storage?.getItem("deepvoice.profile") || storage?.getItem("deepvoice.channel") || last;
       if (last==="blueprint") last="deep_voice";
       if (last==="decode" || last==="clarity") last="clarity_low";
       const level = storage?.getItem("deepvoice.ai");
-      if (["0","0.45","0.65","0.85","1"].includes(level)) ai = Number(level);
+      if (["0","0.45","0.65","0.8","0.85","1"].includes(level)) ai = Number(level);
 
       if ((last==="custom" && !customProfile) ||
           (els.presetSelect.options && !Array.from(els.presetSelect.options).some(o=>o.value===last))) last="clean_studio";
@@ -1080,13 +1008,20 @@ els.outSelect.addEventListener("change",()=>{
 els.presetSelect.addEventListener("change", () => chooseProfile(els.presetSelect.value));
 els.slAi.addEventListener("change", () => {
   const ai_mix = Number(els.slAi.value)/100;
-  return editDsp(p=>invoke("update_dsp_params",{params:{...p,ai_mix}}));
+  return editDsp(() => invoke("dispatch_sdui_action", { cmd: "set_ai_mix", args: { ai_mix } }));
 });
 async function chooseProfile(presetId, initialAi) {
   if (presetId === "custom" && !customProfile) return;
   await editDsp(async p => {
-    const base = presetId==="custom" ? customProfile : await invoke("preview_profile",{presetId});
-    return invoke("update_dsp_params",{params:{...base,close_rms:micReference(),ai_mix:initialAi ?? p.ai_mix}});
+    if (presetId === "custom") {
+      return invoke("update_dsp_params", {
+        params: { ...customProfile, close_rms: micReference(), ai_mix: initialAi ?? p.ai_mix },
+      });
+    }
+    return invoke("dispatch_sdui_action", {
+      cmd: "select_profile",
+      args: { preset_id: presetId, close_rms: micReference(), ai_mix: initialAi ?? p.ai_mix },
+    });
   });
   if (state.dspParams?.preset_id === presetId) {
     // A regular Studio preview is the take rendered at record time. When a
@@ -1102,7 +1037,7 @@ async function chooseProfile(presetId, initialAi) {
 
 els.bypassBtn.addEventListener("click", () => {
   if (!state.dspParams) return;
-  return editDsp(p => invoke("update_dsp_params", { params: { ...p, bypass: !p.bypass } }));
+  return editDsp(() => invoke("dispatch_sdui_action", { cmd: "toggle_bypass", args: {} }));
 });
 
 els.tuneToggleBtn.addEventListener("click", () => {
@@ -1110,10 +1045,6 @@ els.tuneToggleBtn.addEventListener("click", () => {
   els.tuneToggleBtn.setAttribute("aria-expanded",String(!closed));
   els.tuneToggleBtn.textContent=closed?"Tune ▾":"Tune ▴";
 });
-
-for (const sl of [els.slGain, els.slWarmth, els.slMud, els.slPresence, els.slFocus, els.slEar, els.slImpact, els.slEss, els.slNoise, els.slBreath, els.slGate, els.slComp, els.slSub]) {
-  sl.addEventListener("input", pushCustomDspParams);
-}
 
 els.rawBackupToggle.addEventListener("change", async () => {
   state.saveRawBackup = els.rawBackupToggle.checked;
@@ -1184,40 +1115,20 @@ window.addEventListener("keydown", (e) => {
 let audition = null;
 let chainGeneration = 0;
 let chainTimer;
-const chainFields = [
-  ["slGain","input_gain_db"],["slWarmth","warmth_115hz_db"],["slMud","mud_cut_320hz_db"],
-  ["slPresence","presence_3500hz_db"],["slGate","gate_open_db"],["slComp","comp_threshold_db"],
-  ["slSub","sub_warmth_mix",100],["slSmooth","smooth_voice",100],["slFocus","voice_focus",100],["slEar","earphone",100],
-  ["slImpact","impact_reduction",100],["slEss","de_esser",100],
-  ["slNoise","noise_reduction",100],["slBreath","breath_suppression",100]
-];
 function paintChain() {
   const current = audition;
-  els.chainControls.replaceChildren();
-  els.chainAi.value = String(Math.round(current.params.ai_mix*100));
+  els.chainAi.value = String(Math.round(current.params.ai_mix * 100));
   els.chainAi.disabled = !!current.params.bypass;
   els.chainBypass.checked = current.params.bypass;
-  for (const [key,field,scale=1] of chainFields) {
-    const label = els[key].closest("label").cloneNode(true);
-    const slider = label.querySelector("input");
-    const value = label.querySelector("b");
-    value.removeAttribute("id");
-    slider.removeAttribute("id");
-    slider.disabled = (key==="slNoise" || key==="slGate") && current.params.ai_mix>0;
-    slider.value = current.params[field]*scale;
-    const paint = () => { value.textContent = slider.value + (scale===100 ? "%" : " dB"); };
-    paint();
-    slider.addEventListener("input", () => {
-      current.params[field] = Number(slider.value)/scale;
-      current.params.preset_id = "custom";
-      current.draft = {...current.params};
-      els.chainProfile.querySelector('option[value="custom"]').disabled=false;
-      els.chainProfile.value="custom";
-      paint();
-      scheduleChain();
-    });
-    els.chainControls.appendChild(label);
-  }
+  window.DeepVoiceSDUI.renderChainControls(els.chainControls, current.params, (field, value) => {
+    current.params[field] = value;
+    current.params.preset_id = "custom";
+    current.draft = { ...current.params };
+    const opt = els.chainProfile.querySelector('option[value="custom"]');
+    if (opt) opt.disabled = false;
+    els.chainProfile.value = "custom";
+    scheduleChain();
+  });
 }
 async function openChain(item) {
   if (state.isRecording || starting || testing || changingTest || !state.dspParams) return;
