@@ -402,19 +402,19 @@ impl DspParams {
             PresetId::CleanStudio | PresetId::Custom => Self {
                 preset_id: id,
                 input_gain_db: 0.5,
-                de_esser: 0.28,
+                de_esser: 0.30,
                 gate_open_db: -44.0,
-                hpf_hz: 80.0,
-                warmth_115hz_db: 1.6,
-                mud_cut_320hz_db: -2.0,
-                nasal_cut_950hz_db: 0.0,
-                presence_3500hz_db: 1.8,
-                de_ess_7000hz_db: -1.0,
-                air_11000hz_db: 1.5,
+                hpf_hz: 95.0,
+                warmth_115hz_db: 0.5,
+                mud_cut_320hz_db: -2.8,
+                nasal_cut_950hz_db: -0.5,
+                presence_3500hz_db: 2.8,
+                de_ess_7000hz_db: -1.2,
+                air_11000hz_db: 2.4,
                 comp_threshold_db: -16.0,
-                comp_ratio: 2.4,
+                comp_ratio: 2.5,
                 comp_makeup_db: 2.0,
-                sub_warmth_mix: 0.03,
+                sub_warmth_mix: 0.015,
                 ..Self::from_preset(PresetId::DeepBroadcast)
             },
         }
@@ -576,10 +576,10 @@ impl DeepVoiceChain {
                 }
             }
 
-            // Avoid double-suppressing speech when DeepFilterNet3 AI is active:
-            // let AI handle broadband noise while Cleanup provides gentle breath control.
+            // Avoid double-suppressing broadband noise when DeepFilterNet3 AI is active,
+            // but keep full breath/wind suppression active for close-mic airflow protection.
             let (cleanup_noise, cleanup_breath) = if self.current_params.ai_mix > 0.0 {
-                (0.0, self.current_params.breath_suppression * 0.45)
+                (0.0, self.current_params.breath_suppression)
             } else {
                 (
                     self.current_params.noise_reduction,

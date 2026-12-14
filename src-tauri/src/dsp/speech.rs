@@ -262,23 +262,27 @@ impl Speech {
         // high zero-crossing rate plus stable block RMS identifies their
         // broadband texture. Keep a short hangover through level dips.
         // Detect blowing air / wind pressure directly on raw `self.dry` at 0 ms
-        // onset (before DeepFilterNet3 or ai_mix blending). Sub-1 kHz energy
-        // dominating with low speech confidence indicates mic wind, not voice
-        // or high-frequency consonants ("s", "f", "t").
+        // onset (before DeepFilterNet3 or ai_mix blending). Close-mic airflow
+        // creates either a sub-180 Hz pressure surge (low ZCR) or sub-1 kHz
+        // turbulence (moderate/high ZCR) without crisp vocal formants.
+        let dry_sub_pole =
+            1.0 - (-std::f32::consts::TAU * 180.0 / (input.len() as f32 * 100.0)).exp();
         let dry_pole = 1.0 - (-std::f32::consts::TAU * 1000.0 / (input.len() as f32 * 100.0)).exp();
+        let mut dry_sub_lp = 0.0_f32;
         let mut dry_lp = 0.0_f32;
+        let mut dry_sub_sq = 0.0_f32;
         let mut dry_low_sq = 0.0_f32;
         let mut dry_tot_sq = 0.0_f32;
         for &s in &self.dry {
+            dry_sub_lp += dry_sub_pole * (s - dry_sub_lp);
             dry_lp += dry_pole * (s - dry_lp);
+            dry_sub_sq += dry_sub_lp * dry_sub_lp;
             dry_low_sq += dry_lp * dry_lp;
             dry_tot_sq += s * s;
         }
-        // Blowing air combines heavy sub-1 kHz wind with broadband turbulence
-        // (even when RNNoise misclassifies it as speech), whereas voiced vowels
-        // have low ZCR and unvoiced fricatives ("s"/"f") lack sub-1 kHz energy.
         let air_onset = dry_tot_sq > 1e-6 * input.len() as f32
-            && ((dry_low_sq > dry_tot_sq * 0.65 && voice < 0.35 && crossings >= 25)
+            && ((dry_sub_sq > dry_tot_sq * 0.68 && voice < 0.68)
+                || (dry_low_sq > dry_tot_sq * 0.60 && voice < 0.50 && crossings >= 20)
                 || (dry_low_sq > dry_tot_sq * 0.15 && crossings >= 80));
         let broadband = steady && crossings * 6 > input.len();
         self.steady_frames = if broadband {
