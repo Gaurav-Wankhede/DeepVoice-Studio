@@ -20,7 +20,7 @@ input:not([type=range],[type=checkbox]){background:#12151b;min-width:0;flex:1}
 input{accent-color:var(--mint)}
 input::placeholder{color:#9098a7}
 select{min-width:0;font-weight:550}
-.row,.topbar,.brand,.mic-tools,.mode-switch,.panel-header,.profile-bar,.player-info,.pace-panel,.chunk-actions,.chunk-row,.side-tools label,.new-project-box{display:flex;align-items:center;gap:10px}
+.row,.topbar,.brand,.mic-tools,.mode-switch,.panel-header,.profile-bar,.player-info,.pace-panel,.chunk-actions,.chunk-row,.side-tools label,.new-project-row{display:flex;align-items:center;gap:10px}
 .topbar{height:68px;padding:0 22px;border-bottom:1px solid var(--edge);gap:22px;background:#15181d}
 .brand{font-size:17px;font-weight:650;letter-spacing:-.5px;gap:8px}
 .brand span{font-weight:400;color:var(--muted);margin-left:-4px}
@@ -35,7 +35,8 @@ select{min-width:0;font-weight:550}
 .sidebar-panel{flex:1;min-height:120px;display:flex;flex-direction:column}
 .panel-header{justify-content:space-between;font-weight:600;font-size:14px;margin-bottom:10px;min-height:32px}
 .panel-header button,.chunk-actions button,.player-info button,#restartBar button,.new-project-box button{font-size:12px;min-height:30px;padding:5px 10px}
-.new-project-box{gap:4px;margin-bottom:8px}
+.new-project-box{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin-bottom:8px}
+.new-project-row{gap:4px}
 .list-scroll{overflow:auto}
 .project-item,.single-item{padding:11px 10px;margin-bottom:5px;cursor:pointer;border-radius:9px;border:1px solid transparent;background:#1d2129}
 .project-item.active{background:#1c3533;border-color:#326559;color:var(--mint)}

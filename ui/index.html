@@ -29,8 +29,15 @@
             <button class="small-btn" id="newProjectToggle">+ New</button>
           </div>
           <div class="new-project-box hidden" id="newProjectBox">
-            <input type="text" id="newProjectInput" placeholder="e.g. ep04-gpu-crisis" />
-            <button class="primary-small-btn" id="createProjectBtn">Create</button>
+            <div class="new-project-row">
+              <input type="text" id="newProjectInput" placeholder="e.g. ep04-gpu-crisis" />
+              <button class="primary-small-btn" id="createProjectBtn">Create</button>
+            </div>
+            <div class="new-project-row">
+              <input type="text" id="newProjectFolder" readonly placeholder="Default workspace folder" title="Optional parent folder for this project" />
+              <button id="pickProjectFolderBtn" type="button" title="Choose folder">Folder…</button>
+              <button id="clearProjectFolderBtn" type="button" class="hidden" title="Use default folder">×</button>
+            </div>
           </div>
           <div class="list-scroll" id="projectList"></div>
         </div>
@@ -47,7 +54,7 @@
         <button id="openRootBtn">Open workspace ↗</button>
         <details><summary>Settings</summary>
           <label><input type="checkbox" id="rawBackupToggle" checked /> Keep raw audio</label>
-          <div class="row"><input type="text" id="workspaceRootInput" title="Workspace folder" /><button id="saveRootBtn">Set</button></div>
+          <div class="row"><input type="text" id="workspaceRootInput" title="Workspace folder" /><button id="pickWorkspaceBtn" type="button" title="Choose workspace folder">Browse…</button><button id="saveRootBtn">Set</button></div>
           <span id="srBadge"></span>
         </details>
       </div>

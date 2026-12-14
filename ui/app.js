@@ -68,11 +68,15 @@ const els = {
   newProjectToggle: document.getElementById("newProjectToggle"),
   newProjectBox: document.getElementById("newProjectBox"),
   newProjectInput: document.getElementById("newProjectInput"),
+  newProjectFolder: document.getElementById("newProjectFolder"),
+  pickProjectFolderBtn: document.getElementById("pickProjectFolderBtn"),
+  clearProjectFolderBtn: document.getElementById("clearProjectFolderBtn"),
   createProjectBtn: document.getElementById("createProjectBtn"),
   projectList: document.getElementById("projectList"),
   singleList: document.getElementById("singleList"),
   rawBackupToggle: document.getElementById("rawBackupToggle"),
   workspaceRootInput: document.getElementById("workspaceRootInput"),
+  pickWorkspaceBtn: document.getElementById("pickWorkspaceBtn"),
   saveRootBtn: document.getElementById("saveRootBtn"),
   presetSelect: document.getElementById("presetSelect"),
   bypassBtn: document.getElementById("bypassBtn"),
@@ -985,14 +989,34 @@ els.newProjectToggle.addEventListener("click", () => {
   }
 });
 
+els.pickProjectFolderBtn.addEventListener("click", async () => {
+  try {
+    const folder = await invoke("pick_folder");
+    if (folder) {
+      els.newProjectFolder.value = folder;
+      els.clearProjectFolderBtn.classList.remove("hidden");
+    }
+  } catch (err) {
+    setStatus(`Folder picker failed: ${err}`);
+  }
+});
+
+els.clearProjectFolderBtn.addEventListener("click", () => {
+  els.newProjectFolder.value = "";
+  els.clearProjectFolderBtn.classList.add("hidden");
+});
+
 async function handleCreateProject() {
   const name = els.newProjectInput.value.trim();
   if (!name) return;
+  const folder = els.newProjectFolder.value.trim() || null;
   try {
-    const proj = await invoke("create_project", { name });
+    const proj = await invoke("create_project", { name, folder });
     state.projects.unshift(proj);
     state.activeProjectSlug = proj.slug;
     els.newProjectInput.value = "";
+    els.newProjectFolder.value = "";
+    els.clearProjectFolderBtn.classList.add("hidden");
     els.newProjectBox.classList.add("hidden");
     setStatus(`Created project: ${proj.name}`);
     renderAll();
@@ -1094,6 +1118,17 @@ for (const sl of [els.slGain, els.slWarmth, els.slMud, els.slPresence, els.slFoc
 els.rawBackupToggle.addEventListener("change", async () => {
   state.saveRawBackup = els.rawBackupToggle.checked;
   await invoke("set_save_raw_backup", { enabled: state.saveRawBackup });
+});
+
+els.pickWorkspaceBtn.addEventListener("click", async () => {
+  try {
+    const folder = await invoke("pick_folder");
+    if (folder) {
+      els.workspaceRootInput.value = folder;
+    }
+  } catch (err) {
+    setStatus(`Folder picker failed: ${err}`);
+  }
 });
 
 els.saveRootBtn.addEventListener("click", async () => {

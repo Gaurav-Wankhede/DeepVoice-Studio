@@ -16,10 +16,10 @@ use crate::audio::engine::{
 use crate::audio::wav_writer::{WriteStats, write_recording_blocking};
 use crate::dsp::chain::DspParams;
 use crate::project::{
-    ChunkRecord, ProjectManifest, SingleVoiceoverRecord, create_project, default_workspace_root,
-    delete_chunk, delete_single_voiceover, ensure_workspace_dirs, list_projects,
-    load_project_manifest, load_single_voiceovers, save_project_manifest, save_single_voiceovers,
-    slugify,
+    ChunkRecord, ProjectManifest, SingleVoiceoverRecord, create_project_in,
+    default_workspace_root, delete_chunk, delete_single_voiceover, ensure_workspace_dirs,
+    list_projects, load_project_manifest, load_single_voiceovers, save_project_manifest,
+    save_single_voiceovers, slugify,
 };
 
 #[derive(Debug, Error)]
@@ -93,6 +93,7 @@ enum StudioCmd {
     },
     CreateProject {
         name: String,
+        folder: Option<String>,
         reply: oneshot::Sender<Result<ProjectManifest, StudioError>>,
     },
     DeleteChunk {
@@ -235,10 +236,14 @@ impl StudioHandle {
         rx.await.map_err(|_| StudioError::ActorStopped)?
     }
 
-    pub async fn create_project(&self, name: String) -> Result<ProjectManifest, StudioError> {
+    pub async fn create_project(
+        &self,
+        name: String,
+        folder: Option<String>,
+    ) -> Result<ProjectManifest, StudioError> {
         let (reply, rx) = oneshot::channel();
         self.tx
-            .send(StudioCmd::CreateProject { name, reply })
+            .send(StudioCmd::CreateProject { name, folder, reply })
             .await
             .map_err(|_| StudioError::ActorStopped)?;
         rx.await.map_err(|_| StudioError::ActorStopped)?
@@ -334,9 +339,18 @@ async fn run_studio_actor(mut actor: StudioActor) {
                 let res = actor.handle_switch_device(device_name).await;
                 send_reply(reply, res);
             }
-            StudioCmd::CreateProject { name, reply } => {
-                let res =
-                    create_project(&actor.workspace_root, &name).map_err(StudioError::Message);
+            StudioCmd::CreateProject {
+                name,
+                folder,
+                reply,
+            } => {
+                let custom = folder
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(std::path::PathBuf::from);
+                let res = create_project_in(&actor.workspace_root, &name, custom.as_deref())
+                    .map_err(StudioError::Message);
                 send_reply(reply, res);
             }
             StudioCmd::DeleteChunk {

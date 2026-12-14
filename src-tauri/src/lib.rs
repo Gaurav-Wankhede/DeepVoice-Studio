@@ -266,13 +266,66 @@ async fn update_dsp_params(
 #[tauri::command]
 async fn create_project(
     name: String,
+    folder: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<ProjectManifest, String> {
     state
         .studio
-        .create_project(name)
+        .create_project(name, folder)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn pick_folder() -> Result<Option<String>, String> {
+    tokio::task::spawn_blocking(|| {
+        #[cfg(target_os = "macos")]
+        {
+            let out = std::process::Command::new("osascript")
+                .args([
+                    "-e",
+                    r#"POSIX path of (choose folder with prompt "Select project folder")"#,
+                ])
+                .output()
+                .map_err(|e| format!("Folder picker unavailable: {e}"))?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr);
+                if err.contains("User canceled") || err.contains("-128") {
+                    return Ok(None);
+                }
+                return Err(err.trim().to_string());
+            }
+            let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            Ok((!path.is_empty()).then_some(path))
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let out = std::process::Command::new("zenity")
+                .args([
+                    "--file-selection",
+                    "--directory",
+                    "--title=Select project folder",
+                ])
+                .output()
+                .or_else(|_| {
+                    std::process::Command::new("kdialog")
+                        .args(["--getexistingdirectory", "."])
+                        .output()
+                })
+                .map_err(|e| format!("Install zenity or kdialog to browse folders: {e}"))?;
+            if !out.status.success() {
+                return Ok(None);
+            }
+            let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            Ok((!path.is_empty()).then_some(path))
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            Err("Folder picker is not supported on this platform".to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -521,6 +574,7 @@ pub fn run() {
             apply_preset,
             update_dsp_params,
             create_project,
+            pick_folder,
             delete_chunk,
             delete_single_voiceover,
             start_recording,

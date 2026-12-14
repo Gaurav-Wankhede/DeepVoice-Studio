@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::dsp::chain::PresetId;
 
 const MANIFEST_FILE: &str = "project.json";
+const LINKED_PROJECTS_FILE: &str = ".linked_projects.json";
 const SINGLES_INDEX_FILE: &str = "voiceovers.json";
 const MAX_SLUG_LEN: usize = 96;
 
@@ -131,8 +132,37 @@ fn validate_slug(slug: &str) -> Result<(), String> {
     }
 }
 
+fn linked_projects_path(root: &Path) -> PathBuf {
+    root.join("Projects").join(LINKED_PROJECTS_FILE)
+}
+
+fn load_linked_projects(root: &Path) -> std::collections::BTreeMap<String, PathBuf> {
+    let path = linked_projects_path(root);
+    if !path.is_file() {
+        return std::collections::BTreeMap::new();
+    }
+    fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_linked_projects(
+    root: &Path,
+    map: &std::collections::BTreeMap<String, PathBuf>,
+) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(map)
+        .map_err(|e| format!("Serialize linked projects failed: {e}"))?;
+    write_json_atomic(&linked_projects_path(root), &json)
+}
+
 fn project_dir(root: &Path, slug: &str) -> Result<PathBuf, String> {
     validate_slug(slug)?;
+    if let Some(custom) = load_linked_projects(root).get(slug)
+        && custom.is_absolute()
+    {
+        return Ok(custom.clone());
+    }
     Ok(root.join("Projects").join(slug))
 }
 
@@ -214,13 +244,20 @@ pub fn resolve_workspace_path(root: &Path, stored: &str) -> Result<PathBuf, Stri
     let allowed = root
         .canonicalize()
         .map_err(|e| format!("Workspace root unavailable ({}): {e}", root.display()))?;
-    if resolved != allowed && !resolved.starts_with(&allowed) {
-        return Err(format!(
-            "Refusing to access {} outside the workspace",
-            resolved.display()
-        ));
+    if resolved == allowed || resolved.starts_with(&allowed) {
+        return Ok(resolved);
     }
-    Ok(resolved)
+    for custom in load_linked_projects(root).values() {
+        if let Ok(linked) = custom.canonicalize()
+            && (resolved == linked || resolved.starts_with(&linked))
+        {
+            return Ok(resolved);
+        }
+    }
+    Err(format!(
+        "Refusing to access {} outside the workspace",
+        resolved.display()
+    ))
 }
 
 /// Keeps playback working after a workspace folder has been moved/renamed by
@@ -241,17 +278,38 @@ fn repair_audio_path(dir: &Path, stored: &str, filename: &str) -> String {
 }
 
 pub fn create_project(root: &Path, name: &str) -> Result<ProjectManifest, String> {
+    create_project_in(root, name, None)
+}
+
+pub fn create_project_in(
+    root: &Path,
+    name: &str,
+    custom_parent: Option<&Path>,
+) -> Result<ProjectManifest, String> {
     let (projects_dir, _) = ensure_workspace_dirs(root)?;
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err("Project name cannot be empty.".to_string());
     }
+    let parent = match custom_parent {
+        Some(p) => {
+            if !p.is_absolute() {
+                return Err("Project folder must be an absolute path.".to_string());
+            }
+            p.to_path_buf()
+        }
+        None => projects_dir.clone(),
+    };
+    let mut linked = load_linked_projects(root);
 
     let base_slug = slugify(trimmed);
     let mut slug = base_slug.clone();
     let mut suffix = 2_u32;
     loop {
-        if !project_dir(root, &slug)?.exists() {
+        let taken = project_dir(root, &slug)?.exists()
+            || parent.join(&slug).exists()
+            || linked.contains_key(&slug);
+        if !taken {
             break;
         }
         // Keep the derived name inside the slug limit: `base-2` of a 96-char
@@ -267,8 +325,12 @@ pub fn create_project(root: &Path, name: &str) -> Result<ProjectManifest, String
         }
     }
 
-    let folder = projects_dir.join(&slug);
+    let folder = parent.join(&slug);
     fs::create_dir_all(&folder).map_err(|e| format!("Failed to create project folder: {e}"))?;
+    if custom_parent.is_some() {
+        linked.insert(slug.clone(), folder.clone());
+        save_linked_projects(root, &linked)?;
+    }
 
     let now = Utc::now().to_rfc3339();
     let manifest = ProjectManifest {
@@ -335,6 +397,24 @@ pub fn list_projects(root: &Path) -> Result<Vec<ProjectManifest>, String> {
             }
             // Never silently drop the *record*: report it, keep the rest usable.
             Err(err) => eprintln!("[project] skipping unreadable project: {err}"),
+        }
+    }
+    for (slug, dir) in load_linked_projects(root) {
+        if projects.iter().any(|p| p.slug == slug) {
+            continue;
+        }
+        let manifest_path = dir.join(MANIFEST_FILE);
+        if !manifest_path.is_file() {
+            continue;
+        }
+        if let Ok(mut manifest) = read_json::<ProjectManifest>(&manifest_path, "project.json") {
+            manifest.slug = slug;
+            manifest.folder_path = dir.to_string_lossy().to_string();
+            for chunk in &mut manifest.chunks {
+                chunk.path = repair_audio_path(&dir, &chunk.path, &chunk.filename);
+                chunk.master = crate::mastering::saved(&chunk.path, &chunk.id);
+            }
+            projects.push(manifest);
         }
     }
     projects.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -601,5 +681,30 @@ mod tests {
         assert!(outside.is_file(), "outside file must survive");
         fs::remove_dir_all(root).ok();
         fs::remove_dir_all(outside.parent().expect("parent")).ok();
+    }
+
+    #[test]
+    fn custom_folder_project_creates_and_resolves_in_chosen_dir() {
+        let root = temp_root("custom-root");
+        let chosen_parent = temp_root("custom-chosen");
+        ensure_workspace_dirs(&root).expect("dirs");
+
+        let manifest =
+            create_project_in(&root, "My Custom Show", Some(&chosen_parent)).expect("create_in");
+        let expected_dir = chosen_parent.join(&manifest.slug);
+        assert!(expected_dir.join("project.json").is_file());
+        assert!(!root.join("Projects").join(&manifest.slug).exists());
+
+        let resolved = project_dir(&root, &manifest.slug).expect("resolve linked");
+        assert_eq!(
+            fs::canonicalize(&resolved).expect("canon resolved"),
+            fs::canonicalize(&expected_dir).expect("canon expected")
+        );
+
+        let projects = list_projects(&root).expect("list");
+        assert!(projects.iter().any(|p| p.slug == manifest.slug));
+
+        fs::remove_dir_all(root).ok();
+        fs::remove_dir_all(chosen_parent).ok();
     }
 }
