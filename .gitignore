@@ -1,5 +1,7 @@
 /target
 /src-tauri/target
+/desktop-ui/target
+/desktop-ui/dist
 /mobile-companion/dist
 !/mobile-companion/dist/.gitkeep
 /mobile-companion/ui/target

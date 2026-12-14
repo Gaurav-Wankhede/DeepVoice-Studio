@@ -71,9 +71,9 @@ impl Focus {
         }
         let reference = self.current_reference(params);
         self.envelope = level.max(self.envelope * 0.76);
-        // Focus sets the opening threshold relative to the close author's strong
-        // syllables (~ -18 dB to -10 dB) so trailing word endings stay intact via
-        // the 240 ms hold while distant room chatter & tonal hums stay suppressed.
+        // Focus sets the opening threshold relative to stressed close speech (~ -20 dB)
+        // so gentle sentence openers ("I am") and trailing endings stay intact while
+        // distant room chatter & tonal hums stay suppressed.
         let strength = params.voice_focus;
         let threshold = reference * (0.06 + 0.16 * strength);
         let ratio = self.envelope / threshold.max(1e-6);

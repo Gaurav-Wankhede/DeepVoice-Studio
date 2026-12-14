@@ -3,9 +3,9 @@
   "version": "0.1.1",
   "identifier": "com.deepvoice.studio",
   "build": {
-    "beforeBuildCommand": "cd mobile-companion/css-builder && cargo run --release && cd ../ui && trunk build --release",
-    "beforeDevCommand": "cd mobile-companion/css-builder && cargo run --release && cd ../ui && trunk build --release",
-    "frontendDist": "../ui"
+    "beforeBuildCommand": "cd mobile-companion/css-builder && cargo run --release && cd ../ui && trunk build --release && cd ../../desktop-ui && trunk build --release",
+    "beforeDevCommand": "cd mobile-companion/css-builder && cargo run --release && cd ../ui && trunk build --release && cd ../../desktop-ui && trunk build --release",
+    "frontendDist": "../desktop-ui/dist"
   },
   "app": {
     "withGlobalTauri": true,
