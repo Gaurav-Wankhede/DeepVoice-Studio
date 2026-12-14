@@ -62,6 +62,7 @@ pub(crate) struct Speech {
     hiss: f32,
     previous_rms: f32,
     steady_frames: u8,
+    steady_tonal_frames: u8,
     impact_hold: u8,
     speech_hold: u8,
     residual_gain: f32,
@@ -115,6 +116,7 @@ impl Speech {
             hiss: 0.0,
             previous_rms: 0.0,
             steady_frames: 0,
+            steady_tonal_frames: 0,
             impact_hold: 0,
             speech_hold: 24,
             residual_gain: 1.0,
@@ -285,12 +287,31 @@ impl Speech {
             self.steady_frames.saturating_sub(2)
         };
         let stationary = ((self.steady_frames as f32 - 5.) / 5.).clamp(0., 1.);
+
+        // Distant steady tonal ("O"-like hum/drone/distant vowel) detector:
+        // Oscillating low-ZCR (>=100 Hz) + steady RMS + significantly quieter than close author.
+        let focus_ref = self.focus.current_reference(&p);
+        let distant_tonal = steady
+            && crossings >= 2
+            && crossings * 3 <= input.len()
+            && rms < focus_ref * 0.45
+            && rms > 0.002;
+        self.steady_tonal_frames = if rms > previous_rms * 2.0 {
+            0
+        } else if distant_tonal {
+            self.steady_tonal_frames.saturating_add(1).min(45)
+        } else {
+            self.steady_tonal_frames.saturating_sub(3)
+        };
+        let tonal_duck = ((self.steady_tonal_frames as f32 - 20.0) / 15.0).clamp(0.0, 0.88)
+            * p.voice_focus.max(p.ai_mix);
+
         let air_duck = if air_onset {
             p.earphone.max(p.breath_suppression) * 0.85
         } else {
             0.0
         };
-        let target = (1.0 - absence.max(stationary) * p.ai_mix) * (1.0 - air_duck);
+        let target = (1.0 - absence.max(stationary) * p.ai_mix) * (1.0 - air_duck.max(tonal_duck));
         let reduction_step = (target - self.residual_gain)
             * if target > self.residual_gain {
                 1.0
@@ -346,7 +367,7 @@ impl Speech {
             self.output.copy_from_slice(&self.raw);
         }
         self.chain.sync_params(p);
-        self.chain.follow_voice(voice);
+        self.chain.follow_voice(voice, !self.suppressed);
         let metrics = self.chain.process_block(&mut self.output);
         #[cfg(test)]
         {

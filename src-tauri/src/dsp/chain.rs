@@ -505,9 +505,10 @@ impl DeepVoiceChain {
         ]
     }
 
-    pub(super) fn follow_voice(&mut self, probability: f32) {
+    pub(super) fn follow_voice(&mut self, probability: f32, close_active: bool) {
         self.gate.follow_voice(probability);
         self.smooth_voice.set_voice_confidence(probability);
+        self.leveler.set_active(close_active && probability >= 0.45);
     }
 
     pub fn sync_params(&mut self, next: DspParams) {

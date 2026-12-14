@@ -9,6 +9,7 @@ pub struct AutoLeveler {
     att_coeff: f32,
     rel_coeff: f32,
     gain_db: f32,
+    active: bool,
 }
 
 impl AutoLeveler {
@@ -17,17 +18,23 @@ impl AutoLeveler {
         // Block-based smoothing coefficients (updated per sample for invariance)
         Self {
             target_rms_db: -18.5,
-            gate_floor_db: -48.0,
+            gate_floor_db: -36.0,
             max_boost_db: 10.0,
             max_cut_db: -6.0,
             att_coeff: 1.0 - (-1.0 / (0.22 * fs)).exp(),
             rel_coeff: 1.0 - (-1.0 / (0.55 * fs)).exp(),
             gain_db: 0.0,
+            active: true,
         }
+    }
+
+    pub fn set_active(&mut self, active: bool) {
+        self.active = active;
     }
 
     pub fn reset(&mut self) {
         self.gain_db = 0.0;
+        self.active = true;
     }
 
     #[inline(always)]
@@ -42,11 +49,10 @@ impl AutoLeveler {
         let rms = (sum_sq / samples.len() as f32).sqrt();
         let rms_db = 20.0 * rms.max(1.0e-6).log10();
 
-        // Only adjust gain during active speech; freeze during silence so room noise isn't lifted.
-        let target_gain_db = if rms_db > self.gate_floor_db {
+        // Only adjust gain during confirmed close speech; freeze/relax during silence or distant noise.
+        let target_gain_db = if self.active && rms_db > self.gate_floor_db {
             (self.target_rms_db - rms_db).clamp(self.max_cut_db, self.max_boost_db) * amt
         } else {
-            // Gently relax toward 0 dB in silence
             0.0
         };
 

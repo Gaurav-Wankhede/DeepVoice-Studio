@@ -43,8 +43,16 @@ impl Default for Focus {
     }
 }
 impl Focus {
+    pub(crate) fn current_reference(&self, params: &DspParams) -> f32 {
+        if params.close_rms > 0. {
+            params.close_rms
+        } else {
+            self.estimate
+        }
+    }
+
     // One call per 10 ms. Follow louder voiced frames much faster than
-    // quieter ones. Do not let sustained distant speech lower the reference.
+    // quieter ones. Do not let sustained distant speech or "O"-like hums lower the reference.
     pub fn process(
         &mut self,
         level: f32,
@@ -52,24 +60,20 @@ impl Focus {
         params: &DspParams,
         output: &mut [f32],
     ) -> bool {
-        if voice > 0.68 && level > self.estimate * 0.45 {
+        if voice > 0.72 && level > self.estimate * 0.62 {
             let bounded = level.min(self.estimate * 2.).min(0.25);
             self.estimate += (bounded - self.estimate)
                 * if bounded > self.estimate {
-                    0.045
+                    0.05
                 } else {
-                    0.003
+                    0.0005
                 };
         }
-        let reference = if params.close_rms > 0. {
-            params.close_rms
-        } else {
-            self.estimate
-        };
+        let reference = self.current_reference(params);
         self.envelope = level.max(self.envelope * 0.76);
-        // Focus sets the opening threshold between -24 dB and -13 dB relative
-        // to a strong 90th-percentile syllable so trailing word endings (-14 dB)
-        // stay natural while distant room chatter (-20 dB+) is suppressed.
+        // Focus sets the opening threshold relative to the close author's strong
+        // syllables (~ -18 dB to -10 dB) so trailing word endings stay intact via
+        // the 240 ms hold while distant room chatter & tonal hums stay suppressed.
         let strength = params.voice_focus;
         let threshold = reference * (0.06 + 0.16 * strength);
         let ratio = self.envelope / threshold.max(1e-6);
@@ -126,5 +130,34 @@ mod tests {
         assert!(focus.gain < 0.05);
         focus.process(0.04, 0.99, &p, &mut frame);
         assert!(focus.gain > 0.99);
+    }
+
+    #[test]
+    fn distant_background_cannot_drag_reference_down() {
+        let mut focus = Focus::default();
+        let p = DspParams {
+            voice_focus: 0.65,
+            ..DspParams::default()
+        };
+        let mut frame = [1.; 480];
+        // Establish close author at 0.08 RMS
+        for _ in 0..40 {
+            focus.process(0.08, 0.95, &p, &mut frame);
+        }
+        let peak_ref = focus.current_reference(&p);
+        assert!(peak_ref > 0.05);
+        // Distant background tonal noise at 0.009 RMS (~ -19 dB) even with high VAD
+        for _ in 0..100 {
+            focus.process(0.009, 0.95, &p, &mut frame);
+        }
+        assert!(
+            (focus.current_reference(&p) - peak_ref).abs() < 1e-4,
+            "distant noise must not lower author reference"
+        );
+        assert!(
+            focus.gain < 0.30,
+            "distant background must be attenuated: gain={}",
+            focus.gain
+        );
     }
 }
