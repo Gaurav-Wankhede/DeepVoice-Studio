@@ -16,7 +16,9 @@ Remove room noise, block blowing air, smooth out raspy voice days, and record cr
 
 ## Why DeepVoice Studio?
 
-Great voice software like SteelSeries Sonar is **Windows-only**. If you record podcasts, YouTube videos, courses, or take calls on a **Mac or Linux**, you usually have to buy expensive hardware or fight complicated audio plugins.
+Great voice software like **SteelSeries Sonar** is **Windows-only**. If you record podcasts, YouTube videos, courses, or take calls on a **Mac or Linux**, you usually have to buy expensive hardware or fight complicated audio plugins.
+
+> **Using Windows?** Check out [SteelSeries Sonar](https://steelseries.com/gg/sonar) — it's what inspired DeepVoice Studio! DeepVoice Studio is built specifically to bring that same studio-mic experience to **macOS and Linux**.
 
 **DeepVoice Studio gives you one clean window that fixes your voice automatically:**
 
