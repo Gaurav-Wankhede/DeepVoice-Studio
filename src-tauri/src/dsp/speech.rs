@@ -492,6 +492,10 @@ pub(crate) mod tests {
             comp_makeup_db: 0.0,
             sub_warmth_mix: 0.0,
             smooth_voice: 0.0,
+            de_reverb: 0.0,
+            dynamic_eq: 0.0,
+            auto_level: 0.0,
+            parallel_comp: 0.0,
         }
     }
 

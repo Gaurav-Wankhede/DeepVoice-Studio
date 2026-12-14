@@ -45,6 +45,14 @@ pub struct DspParams {
     pub sub_warmth_mix: f32,
     #[serde(default)]
     pub smooth_voice: f32,
+    #[serde(default)]
+    pub de_reverb: f32,
+    #[serde(default)]
+    pub dynamic_eq: f32,
+    #[serde(default)]
+    pub auto_level: f32,
+    #[serde(default)]
+    pub parallel_comp: f32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -167,6 +175,10 @@ impl DspParams {
             comp_makeup_db: clamp_or(source.comp_makeup_db, fallback.comp_makeup_db, 0.0, 24.0),
             sub_warmth_mix: clamp_or(source.sub_warmth_mix, fallback.sub_warmth_mix, 0.0, 0.25),
             smooth_voice: clamp_or(source.smooth_voice, fallback.smooth_voice, 0.0, 1.0),
+            de_reverb: clamp_or(source.de_reverb, fallback.de_reverb, 0.0, 1.0),
+            dynamic_eq: clamp_or(source.dynamic_eq, fallback.dynamic_eq, 0.0, 1.0),
+            auto_level: clamp_or(source.auto_level, fallback.auto_level, 0.0, 1.0),
+            parallel_comp: clamp_or(source.parallel_comp, fallback.parallel_comp, 0.0, 0.5),
         }
     }
 
@@ -183,6 +195,12 @@ impl DspParams {
                 de_esser: 0.,
                 comp_ratio: 1.,
                 comp_makeup_db: 0.,
+                sub_warmth_mix: 0.,
+                smooth_voice: 0.,
+                de_reverb: 0.,
+                dynamic_eq: 0.,
+                auto_level: 0.,
+                parallel_comp: 0.,
                 ..Self::from_preset(PresetId::CleanStudio)
             },
             PresetId::WalkieTalkie => Self {
@@ -319,6 +337,10 @@ impl DspParams {
                 comp_makeup_db: 2.5,
                 sub_warmth_mix: 0.04,
                 smooth_voice: 0.0,
+                de_reverb: 0.45,
+                dynamic_eq: 0.70,
+                auto_level: 0.65,
+                parallel_comp: 0.16,
             },
             PresetId::NoisyRoom => Self {
                 preset_id: id,
@@ -329,6 +351,7 @@ impl DspParams {
                 hpf_hz: 85.0,
                 air_11000hz_db: 0.8,
                 comp_makeup_db: 2.0,
+                de_reverb: 0.60,
                 ..Self::from_preset(PresetId::DeepBroadcast)
             },
             PresetId::SoftNarration => Self {
@@ -391,7 +414,7 @@ impl DspParams {
                 comp_threshold_db: -16.0,
                 comp_ratio: 2.4,
                 comp_makeup_db: 2.0,
-                sub_warmth_mix: 0.0,
+                sub_warmth_mix: 0.03,
                 ..Self::from_preset(PresetId::DeepBroadcast)
             },
         }
@@ -410,10 +433,14 @@ pub struct DeepVoiceChain {
     sample_rate: f32,
     current_params: DspParams,
     cleanup: super::cleanup::Cleanup,
+    dereverb: super::dereverb::DeReverb,
     smooth_voice: super::smooth_voice::SmoothVoice,
     gate: HysteresisGate,
     eq: SimdParametricEq8,
+    dynamic_eq: super::dynamic_eq::DynamicEq2Band,
+    leveler: super::leveler::AutoLeveler,
     compressor: SoftKneeCompressor,
+    parallel_comp: SoftKneeCompressor,
     exciter: SubWarmthExciter,
     limiter: LookaheadLimiter,
 }
@@ -426,9 +453,12 @@ impl DeepVoiceChain {
             sample_rate,
             current_params: params,
             cleanup: super::cleanup::Cleanup::new(sample_rate),
+            dereverb: super::dereverb::DeReverb::new(sample_rate),
             smooth_voice: super::smooth_voice::SmoothVoice::new(sample_rate),
             gate: HysteresisGate::new(sample_rate, params.gate_open_db, 5.0, 105.0, -60.0),
             eq: SimdParametricEq8::new(bands),
+            dynamic_eq: super::dynamic_eq::DynamicEq2Band::new(sample_rate),
+            leveler: super::leveler::AutoLeveler::new(sample_rate),
             compressor: SoftKneeCompressor::new(
                 sample_rate,
                 params.comp_threshold_db,
@@ -438,6 +468,7 @@ impl DeepVoiceChain {
                 95.0,
                 params.comp_makeup_db,
             ),
+            parallel_comp: SoftKneeCompressor::new(sample_rate, -24.0, 4.0, 6.0, 2.0, 65.0, 3.0),
             exciter: SubWarmthExciter::new(sample_rate, 185.0),
             limiter: LookaheadLimiter::new(sample_rate, 4.0, -1.0, 50.0),
         }
@@ -505,10 +536,14 @@ impl DeepVoiceChain {
     /// Clears every recursive state (filters, envelopes, lookahead buffer).
     fn reset_runtime_state(&mut self) {
         self.cleanup = super::cleanup::Cleanup::new(self.sample_rate);
+        self.dereverb.reset();
         self.smooth_voice.reset();
         self.gate.reset();
         self.eq.reset();
+        self.dynamic_eq.reset();
+        self.leveler.reset();
         self.compressor.reset();
+        self.parallel_comp.reset();
         self.exciter.reset();
         self.limiter.reset();
     }
@@ -552,6 +587,10 @@ impl DeepVoiceChain {
             };
             self.cleanup.process(samples, cleanup_noise, cleanup_breath);
 
+            // 1a. Lightweight time-domain late-reflection de-reverb
+            self.dereverb
+                .process_block(samples, self.current_params.de_reverb);
+
             // 1b. Subtle real-time vocal pitch smoothing (cold/hoarse voice polish)
             self.smooth_voice
                 .process_block(samples, self.current_params.smooth_voice);
@@ -563,11 +602,28 @@ impl DeepVoiceChain {
             );
             gate_open = self.gate.is_open();
 
-            // 3. 8-Band SIMD Parametric EQ (Sonar Deep Voice Curve)
+            // 3. 8-Band SIMD Parametric EQ + 2-Band Dynamic EQ
             self.eq.process_block(samples);
+            self.dynamic_eq
+                .process_block(samples, self.current_params.dynamic_eq);
 
-            // 4. Soft-Knee Dynamic Range Compressor
-            gr_db = self.compressor.process_block(samples);
+            // 3b. Gated Broadcast Auto-Leveler (slow RMS targeter before compression)
+            self.leveler
+                .process_block(samples, self.current_params.auto_level);
+
+            // 4. Soft-Knee Dynamic Range Compressor + Parallel Punch Blend
+            let pmix = self.current_params.parallel_comp.clamp(0.0, 0.5);
+            if pmix > 0.005 {
+                for s in samples.iter_mut() {
+                    let dry_s = *s;
+                    let (main_s, mgr) = self.compressor.process_sample(dry_s);
+                    let (par_s, _) = self.parallel_comp.process_sample(dry_s);
+                    gr_db = gr_db.min(mgr);
+                    *s = main_s * (1.0 - pmix) + par_s * pmix;
+                }
+            } else {
+                gr_db = self.compressor.process_block(samples);
+            }
 
             // 5. Sub-Harmonic Broadcast Chest Warmth Exciter
             self.exciter
@@ -699,6 +755,10 @@ mod tests {
             comp_makeup_db: 1.0e9,
             sub_warmth_mix: f32::NAN,
             smooth_voice: f32::NAN,
+            de_reverb: f32::NAN,
+            dynamic_eq: f32::INFINITY,
+            auto_level: f32::NEG_INFINITY,
+            parallel_comp: 10.0,
         }
         .sanitized();
 
