@@ -10,6 +10,7 @@ pub(super) struct Earphone {
     gain: f32,
     wind: f32,
     rush: u8,
+    exhale_frames: u8,
 }
 impl Earphone {
     pub fn new(rate: f32) -> Self {
@@ -24,6 +25,7 @@ impl Earphone {
             gain: 1.,
             wind: 0.,
             rush: 0,
+            exhale_frames: 0,
         }
     }
     #[cfg(test)]
@@ -72,12 +74,33 @@ impl Earphone {
             .windows(2)
             .filter(|p| p[0].is_sign_positive() != p[1].is_sign_positive())
             .count();
-        self.rush = if crossings * 5 > samples.len() && speech < 0.42 && relative > 1.8 {
+        // Cancel post-speech hang time early if unvoiced turbulent breath dominates >= 20 ms.
+        // Check raw lookahead_level too so upstream attenuation doesn't re-open Earphone mid-exhale.
+        if speech >= 0.48 {
+            self.exhale_frames = 0;
+        } else if speech < 0.42
+            && crossings * 12 > samples.len()
+            && level.max(lookahead_level) > 0.002
+        {
+            self.exhale_frames = self.exhale_frames.saturating_add(1).min(12);
+        } else {
+            self.exhale_frames = self.exhale_frames.saturating_sub(1);
+        }
+        if self.exhale_frames >= 2 {
+            self.hold = 0;
+        }
+        self.rush = if (crossings * 5 > samples.len() && speech < 0.42 && relative > 1.8)
+            || self.exhale_frames >= 2
+        {
             self.rush.saturating_add(1)
         } else {
             0
         };
-        let turbulent = ((f32::from(self.rush) - 5.) / 4.).clamp(0., 1.);
+        let turbulent = if self.exhale_frames >= 2 {
+            ((f32::from(self.rush) - 1.) / 2.).clamp(0., 1.)
+        } else {
+            ((f32::from(self.rush) - 5.) / 4.).clamp(0., 1.)
+        };
         let target = 1. - strength * quiet.max(turbulent) * 0.90;
         let gain_step = (target - self.gain) * if target > self.gain { 1.0 } else { 0.22 }
             / samples.len() as f32;

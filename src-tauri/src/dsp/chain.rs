@@ -118,6 +118,7 @@ impl DeepVoiceChain {
     }
 
     pub(super) fn follow_voice(&mut self, probability: f32, close_active: bool) {
+        self.cleanup.follow_voice(probability);
         self.gate.follow_voice(probability);
         self.smooth_voice.set_voice_confidence(probability);
         self.leveler.set_active(close_active && probability >= 0.45);

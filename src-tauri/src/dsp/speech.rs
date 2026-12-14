@@ -350,7 +350,7 @@ impl Speech {
         }
         self.chain.sync_params(p);
         self.chain
-            .follow_voice(voice, !self.suppressed && !air_onset);
+            .follow_voice(voice, !self.suppressed && !air_onset && voice >= 0.48);
         let metrics = self.chain.process_block(&mut self.output);
         #[cfg(test)]
         {

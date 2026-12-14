@@ -504,6 +504,91 @@ mod tests {
     }
 
     #[test]
+    fn production_preview_suppresses_postfix_blown_air_after_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("edge_cases.wav");
+        std::fs::write(&source, include_bytes!("testdata/voice_noise_edge_cases.wav")).unwrap();
+        let reader = hound::WavReader::open(&source).unwrap();
+        let rate = reader.spec().sample_rate as usize;
+        let real: Vec<f32> = reader
+            .into_samples::<i32>()
+            .map(|x| x.unwrap() as f32 / 8_388_608.0)
+            .collect();
+        let speech_seg = &real[rate * 3 / 10..rate * 11 / 10];
+        let speech_end = speech_seg.len();
+        let mut signal = speech_seg.to_vec();
+
+        // 0.60s realistic postfix blown-air exhale right after words (soft-to-medium breath rush).
+        let mut seed = 0x71a2_9c3bu32;
+        let mut lp_breath = 0.0f32;
+        let mut bp_prev = 0.0f32;
+        let air_len = rate * 60 / 100;
+        for _ in 0..air_len {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let white = seed as i32 as f32 / i32::MAX as f32;
+            lp_breath += 0.14 * (white - lp_breath);
+            let mid_puff = lp_breath - bp_prev * 0.65;
+            bp_prev = lp_breath;
+            signal.push((0.09 * mid_puff + 0.025 * white).clamp(-0.9, 0.9));
+        }
+
+        let decode = |params: DspParams| {
+            let wav = test_preview(&signal, rate as u32, params).unwrap();
+            hound::WavReader::new(Cursor::new(wav))
+                .unwrap()
+                .samples::<i16>()
+                .map(|x| x.unwrap() as f32 / 32768.0)
+                .collect::<Vec<_>>()
+        };
+        let bypass = decode(DspParams {
+            bypass: true,
+            ..DspParams::from_preset(PresetId::CleanStudio)
+        });
+        let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+
+        let air_check_start = speech_end + rate * 4 / 100; // after 40 ms final consonant allowance
+        let air_check_end = speech_end + air_len - rate * 4 / 100;
+        let mut results = Vec::new();
+        for (label, preset) in [
+            ("clean_studio", PresetId::CleanStudio),
+            ("radio_studio", PresetId::RadioStudio),
+            ("deep_voice", PresetId::DeepVoice),
+        ] {
+            let processed = decode(DspParams::from_preset(preset));
+            let voice_retention = rms(&processed[rate / 10..speech_end - rate / 20])
+                / rms(&bypass[rate / 10..speech_end - rate / 20]).max(1e-9);
+            let postfix_early_db = 20.0
+                * (rms(&processed[air_check_start..speech_end + air_len / 2])
+                    / rms(&bypass[air_check_start..speech_end + air_len / 2]).max(1e-9))
+                .log10();
+            let postfix_late_db = 20.0
+                * (rms(&processed[speech_end + air_len / 2..air_check_end])
+                    / rms(&bypass[speech_end + air_len / 2..air_check_end]).max(1e-9))
+                .log10();
+            let postfix_atten_db = 20.0
+                * (rms(&processed[air_check_start..air_check_end])
+                    / rms(&bypass[air_check_start..air_check_end]).max(1e-9))
+                .log10();
+            println!("{label}: voice_retention={voice_retention:.3}, postfix_air_atten={postfix_atten_db:.1} dB (early={postfix_early_db:.1}, late={postfix_late_db:.1})");
+            results.push((label, voice_retention, postfix_early_db, postfix_atten_db));
+        }
+        for (label, voice_retention, postfix_early_db, postfix_atten_db) in results {
+            assert!(
+                voice_retention > 0.45,
+                "{label}: active speech hurt: retention={voice_retention:.3}"
+            );
+            assert!(
+                postfix_early_db < -14.0,
+                "{label}: early postfix blown air leaked after words: {postfix_early_db:.1} dB (expected < -14.0 dB)"
+            );
+            assert!(
+                postfix_atten_db < -14.0,
+                "{label}: postfix blown air leaked after words: {postfix_atten_db:.1} dB (expected < -14.0 dB)"
+            );
+        }
+    }
+
+    #[test]
     fn voice_profile_preview_has_measurable_tone_differences() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("tts-voice-noise.wav");

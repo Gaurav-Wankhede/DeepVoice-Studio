@@ -19,6 +19,8 @@ pub(super) struct Cleanup {
     reduce: f32,
     airflow_reduce: f32,
     airflow_active: bool,
+    voice_prob: f32,
+    voiced_trail: u8,
     pitch: super::pitch::PitchRing,
 }
 
@@ -47,7 +49,18 @@ impl Cleanup {
             reduce: pole(12.0),
             airflow_reduce: pole(180.0),
             airflow_active: false,
+            voice_prob: 0.0,
+            voiced_trail: 0,
             pitch: super::pitch::PitchRing::new(rate),
+        }
+    }
+
+    pub fn follow_voice(&mut self, probability: f32) {
+        self.voice_prob = probability;
+        if probability >= 0.50 {
+            self.voiced_trail = 75;
+        } else {
+            self.voiced_trail = self.voiced_trail.saturating_sub(1);
         }
     }
 
@@ -98,7 +111,8 @@ impl Cleanup {
         let high = power[2] / (total + 1e-12);
         let crossing_rate = self.crossings as f32 / self.frame as f32;
         let low_to_mid_db = 10.0 * ((power[0] + 1e-12) / (power[1] + power[2] + 1e-12)).log10();
-        if total > self.prev_total.max(1e-5) * 2.1 && low_to_mid_db <= 5.5 {
+        let unvoiced_postfix = self.voiced_trail > 0 && self.voice_prob < 0.20;
+        if !unvoiced_postfix && total > self.prev_total.max(1e-5) * 2.1 && low_to_mid_db <= 5.5 {
             self.onset_guard = 4;
             self.airflow_frames = 0;
         } else {
@@ -107,12 +121,17 @@ impl Cleanup {
         self.prev_total = total;
         let periodicity = self.pitch.periodicity();
         // Airflow tends to put disproportionate energy below 200 Hz without
-        // stable pitch. Wait for the 30 ms pitch ring to fill after a sudden
-        // quiet->speech rise so opening vowels ("I am") are never flagged as wind.
+        // stable pitch, or sustained non-speech exhale (`voice_prob < 0.20`) right after words.
         let aperiodic_wind =
             self.onset_guard == 0 && low_to_mid_db > 4.0 && periodicity < 0.45;
         let turbulent_burst = low_mid > 0.70 && high < 0.28 && crossing_rate > 0.045;
-        let airflow = total > 0.00003 && (aperiodic_wind || turbulent_burst);
+        let postfix_exhale = unvoiced_postfix
+            && ((total > 0.000012 && (periodicity < 0.48 || (crossing_rate > 0.035 && low_mid > 0.20)))
+                || (self.airflow_active && total > 1e-8));
+        if postfix_exhale {
+            self.voiced_trail = self.voiced_trail.max(10);
+        }
+        let airflow = (total > 0.00003 && (aperiodic_wind || turbulent_burst)) || postfix_exhale;
         let airy = power[0] < 0.18 * total && total < 0.08;
         self.airy_frames = if airy {
             self.airy_frames.saturating_add(1).min(16)
@@ -134,7 +153,11 @@ impl Cleanup {
         } else {
             0
         };
-        let airflow_confidence = (self.airflow_frames as f32 / 2.0).clamp(0.0, 1.0);
+        let airflow_confidence = if postfix_exhale {
+            ((self.airflow_frames as f32 - 2.0) / 2.0).clamp(0.0, 1.0)
+        } else {
+            (self.airflow_frames as f32 / 2.0).clamp(0.0, 1.0)
+        };
         self.airflow_active = airflow_confidence > 0.4;
         let confidence = airy_confidence.max(airflow_confidence);
         for (i, p) in power.into_iter().enumerate() {
